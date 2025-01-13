@@ -44,13 +44,13 @@
 #define FirmwareName                "On-Step"
 #define FirmwareVersionMajor        10
 #define FirmwareVersionMinor        25     // minor version 00 to 99
-#define FirmwareVersionPatch        "d"    // for example major.minor patch: 10.03c
+#define FirmwareVersionPatch        "l"    // for example major.minor patch: 10.03c
 #define FirmwareVersionConfig       6      // internal, for tracking configuration file changes
 
 #include "Arduino.h"
 #include "src/Common.h"
-NVS nv;
 #include "src/Validate.h"
+#include "src/lib/nv/Nv.h"
 #include "src/lib/sense/Sense.h"
 #include "src/lib/tasks/OnTask.h"
 
@@ -94,25 +94,26 @@ void setup() {
   VF("MSG: OnStepX, pinmap "); VLF(PINMAP_STR);
 
   // start low level hardware
-  VLF("MSG: Setup, HAL initialize");
+  VLF("MSG: System, HAL initialize");
   HAL_INIT();
-  if (!HAL_NV_INIT()) {
-    DLF("WRN: Setup, NV (EEPROM/FRAM/FlashMem/etc.) device not found!");
+
+  if (!nv.init()) {
+    DLF("WRN: Setup, NV (EEPROM/FRAM/Flash/etc.) device not found!");
     nv.initError = true;
   }
   delay(2000);
 
   // start system service task
-  VF("MSG: Setup, start system service task (rate 10ms priority 7)... ");
+  VF("MSG: System, start NV service task (rate 10ms priority 7)... ");
   // add task for system services, runs at 10ms intervals so commiting 1KB of NV takes about 10 seconds
   // the cache is scanned (for writing) at 2000 bytes/second but can be slower while reading data into the cache at startup
-  if (tasks.add(10, 0, true, 7, systemServices, "SysSvcs")) { VLF("success"); } else { VLF("FAILED!"); }
+  if (tasks.add(10, 0, true, 7, systemServices, "SysNv")) { VLF("success"); } else { VLF("FAILED!"); }
 
   // start input sense polling task
   int pollingRate = round((1000.0F/HAL_FRACTIONAL_SEC)/2.0F);
   if (pollingRate < 1) pollingRate = 1;
-  VF("MSG: Setup, start input sense polling task (rate "); V(pollingRate); VF("ms priority 7)... ");
-  if (tasks.add(pollingRate, 0, true, 7, sensesPoll, "SenPoll")) { VLF("success"); } else { VLF("FAILED!"); }
+  VF("MSG: System, start input sense service task (rate "); V(pollingRate); VF("ms priority 7)... ");
+  if (tasks.add(pollingRate, 0, true, 7, sensesPoll, "SysSens")) { VLF("success"); } else { VLF("FAILED!"); }
 
   // start telescope object
   telescope.init(FirmwareName, FirmwareVersionMajor, FirmwareVersionMinor, FirmwareVersionPatch, FirmwareVersionConfig);

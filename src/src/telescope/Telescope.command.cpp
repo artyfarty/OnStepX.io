@@ -2,12 +2,16 @@
 // OnStepX telescope control
 
 #include "../Common.h"
-#include "../lib/tasks/OnTask.h"
 
+#include "Telescope.h"
+
+#include "../lib/tasks/OnTask.h"
+#include "../lib/gpioEx/GpioEx.h"
+#include "../lib/nv/Nv.h"
 #include "../lib/convert/Convert.h"
+
 #include "../libApp/commands/ProcessCmds.h"
 #include "../libApp/weather/Weather.h"
-#include "Telescope.h"
 
 #include "addonFlasher/AddonFlasher.h"
 #include "mount/Mount.h"
@@ -60,7 +64,9 @@ bool Telescope::command(char reply[], char command[], char parameter[], bool *su
   #ifdef MOUNT_PRESENT
     if (mount.command(reply, command, parameter, supressFrame, numericReply, commandError)) return true;
     if (guide.command(reply, command, parameter, supressFrame, numericReply, commandError)) return true;
-    if (gpio.command(reply, command, parameter, supressFrame, numericReply, commandError)) return true;
+    #if GPIO_DEVICE != OFF
+      if (gpio.command(reply, command, parameter, supressFrame, numericReply, commandError)) return true;
+    #endif
     if (mountStatus.command(reply, command, parameter, supressFrame, numericReply, commandError)) return true;
     if (goTo.command(reply, command, parameter, supressFrame, numericReply, commandError)) return true;
     if (park.command(reply, command, parameter, supressFrame, numericReply, commandError)) return true;
@@ -183,7 +189,7 @@ bool Telescope::command(char reply[], char command[], char parameter[], bool *su
       if (parameter[0] == 'N') sprintf(reply, "%i.%02i%s", firmware.version.major, firmware.version.minor, firmware.version.patch); else
       if (parameter[0] == 'P') strcpy(reply, firmware.name); else
       if (parameter[0] == 'T') strcpy(reply, firmware.time); else
-      if (parameter[0] == 'C') strncpy(reply, CONFIG_NAME, 40); else *commandError = CE_CMD_UNKNOWN;
+      if (parameter[0] == 'C') strncpy(reply, PRODUCT_DESCRIPTION, 40); else *commandError = CE_CMD_UNKNOWN;
       *numericReply = false;
     } else
 

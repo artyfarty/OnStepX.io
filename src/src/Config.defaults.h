@@ -2,6 +2,21 @@
 // controller settings
 #pragma once
 
+// host name for this microcontroller, by default used for the following if enabled/supported:
+// PRODUCT_DESCRIPTION    the user friendly name for this device, appears on websites etc.
+// HOST_NAME              the name ESP WiFi provides to any DHCP server (Ethernet doesn't support this)
+// MDNS_NAME              the name mDNS (Multicast DNS) clients see for IP address resolution
+// AP_SSID                the SSID WiFi clients see when the ESP WiFi Soft Access Point is enabled
+// SERIAL_BT_NAME         the name Bluetooth Servers see when the ESP32 Bluetooth client is enabled
+#ifndef HOST_NAME
+#define HOST_NAME                    "OnStep"
+#endif
+
+// settings identification
+#ifndef PRODUCT_DESCRIPTION
+#define PRODUCT_DESCRIPTION           HOST_NAME
+#endif
+
 // use the HAL specified default NV driver
 #ifndef NV_DRIVER
 #define NV_DRIVER                     NV_DEFAULT
@@ -26,9 +41,9 @@
 #define SERIAL_DEBUG_BAUD             9600
 #endif
 
-// identification
-#ifndef CONFIG_NAME
-#define CONFIG_NAME "OnStepX"
+// flag hardware SPI as active
+#ifdef DRIVER_TMC_STEPPER_HW_SPI
+#define USES_HW_SPI
 #endif
 
 // serial ports
@@ -72,10 +87,25 @@
 #define SERIAL_BT_MODE                OFF                         // use SLAVE to enable the interface (ESP32 only)
 #endif
 #ifndef SERIAL_BT_NAME
-#define SERIAL_BT_NAME                "OnStepX"                   // Bluetooth name of command channel
+#define SERIAL_BT_NAME                HOST_NAME                   // Bluetooth name of command channel
+#endif
+#ifndef SERIAL_BT_PASSKEY
+#define SERIAL_BT_PASSKEY             ""                          // Bluetooth four digit passkey
 #endif
 
-// ESP32 virtual serial IP command channels
+// enable and customize WiFi functionality
+// for other default IP settings see the file:
+// src/lib/wifi/WifiManager.defaults.h
+
+#ifndef MDNS_SERVER
+#define MDNS_SERVER                   ON
+#endif
+
+#ifndef MDNS_NAME
+#define MDNS_NAME                     HOST_NAME
+#endif
+
+// translate Config.h IP settings into low level library settings
 #ifndef SERIAL_IP_MODE
 #define SERIAL_IP_MODE                OFF                         // use settings shown below to enable the interface
 #endif
@@ -83,7 +113,6 @@
 #define SERIAL_SERVER                 BOTH                        // STANDARD (port 9999) or PERSISTENT (ports 9996 to 9998)
 #endif
 
-// translate Config.h IP settings into low level library settings
 #if SERIAL_IP_MODE == ETHERNET_W5500
 #define OPERATIONAL_MODE ETHERNET_W5500
 #elif SERIAL_IP_MODE == ETHERNET_W5100
@@ -100,60 +129,43 @@
 #define STA_ENABLED true
 #endif
 
-#ifndef MDNS_SERVER
-#define MDNS_SERVER                  ON                           // mDNS enabled
-#endif
-#ifndef MDNS_NAME
-#define MDNS_NAME                    "onstepx"                    // mDNS device name
-#endif
-
-#ifndef AP_SSID
-#define AP_SSID                       "OnStepX"                   // Wifi Access Point SSID
-#endif
-#ifndef AP_PASSWORD
-#define AP_PASSWORD                   "password"                  // Wifi Access Point password
-#endif
-#ifndef AP_CHANNEL
-#define AP_CHANNEL                    7                           // Wifi Access Point channel
-#endif
-#ifndef AP_IP_ADDR
-#define AP_IP_ADDR                    {192,168,0,1}               // Wifi Access Point IP Address
-#endif
-#ifndef AP_GW_ADDR
-#define AP_GW_ADDR                    {192,168,0,1}               // Wifi Access Point GATEWAY Address
-#endif
-#ifndef AP_SN_MASK
-#define AP_SN_MASK                    {255,255,255,0}             // Wifi Access Point SUBNET Mask
-#endif
-
 #ifndef STA_AP_FALLBACK
 #define STA_AP_FALLBACK               true                        // activate SoftAP if station fails to connect
 #endif
+
 #ifndef STA_AUTO_RECONNECT
 #define STA_AUTO_RECONNECT            true                        // automatically reconnect if connection is dropped
-#endif
-#ifndef STA_SSID
-#define STA_SSID                      "Home"                      // Station SSID to connnect to
-#endif
-#ifndef STA_PASSWORD
-#define STA_PASSWORD                  "password"                  // Wifi Station mode password
-#endif
-#ifndef STA_DHCP_ENABLED
-#define STA_DHCP_ENABLED              false                       // Wifi Station/Ethernet DHCP enabled
-#endif
-#ifndef STA_IP_ADDR
-#define STA_IP_ADDR                   {192,168,0,2}               // Wifi Station/Ethernet IP Address
-#endif
-#ifndef STA_GW_ADDR
-#define STA_GW_ADDR                   {192,168,0,1}               // Wifi Station/Ethernet GATEWAY Address
-#endif
-#ifndef STA_SN_MASK
-#define STA_SN_MASK                   {255,255,255,0}             // Wifi Station/Ethernet SUBNET Mask.
 #endif
 
 #ifndef TIME_IP_ADDR
 #define TIME_IP_ADDR                  {129,6,15,28}               // for NTP if enabled we often use an address like
 #endif                                                            // time-a-g.nist.gov at 129,6,15,28 or 129,6,15,29, 129,6,15,30, etc.
+
+// some CAN defaults
+#ifndef CAN_PLUS
+#define CAN_PLUS                      OFF                         // Select from CAN_SAN, CAN_ESP32, CAN_MCP2515, CANn_TEENSY4
+#endif
+#ifndef CAN_BAUD
+#define CAN_BAUD                      500000                      // 500000 baud default
+#endif
+#ifndef CAN_SEND_RATE_MS
+#define CAN_SEND_RATE_MS              25                          // 40 Hz CAN controller send message processing rate
+#endif
+#ifndef CAN_RECV_RATE_MS
+#define CAN_RECV_RATE_MS              5                           // 200 Hz CAN controller recv. message processing rate
+#endif
+#ifndef CAN_RX_PIN
+#define CAN_RX_PIN                    OFF                         // for ESP32 CAN interface
+#endif
+#ifndef CAN_TX_PIN
+#define CAN_TX_PIN                    OFF                         // for ESP32 CAN interface
+#endif
+#ifndef CAN_CS_PIN
+#define CAN_CS_PIN                    OFF                         // for MCP2515 SPI CAN controller
+#endif
+#ifndef CAN_INT_PIN
+#define CAN_INT_PIN                   OFF                         // for MCP2515 SPI CAN controller
+#endif
 
 // sensors
 #ifndef WEATHER
@@ -367,7 +379,7 @@
   #define AXIS1_ENCODER_REVERSE         OFF                       // reverse count direction of encoder
   #endif
 #endif
-#if AXIS1_DRIVER_MODEL >= ODRIVE_DRIVER_FIRST && AXIS1_DRIVER_MODEL <= ODRIVE_DRIVER_LAST
+#if AXIS1_DRIVER_MODEL == ODRIVE
   #define AXIS1_ODRIVE_PRESENT
   #ifndef AXIS1_ODRIVE_P
   #define AXIS1_ODRIVE_P                2.0                       // P = proportional
@@ -378,6 +390,9 @@
   #ifndef AXIS1_ODRIVE_D
   #define AXIS1_ODRIVE_D                1.0                       // D = derivative
   #endif
+#endif
+#if AXIS1_DRIVER_MODEL == KTECH
+  #define AXIS1_KTECH_PRESENT
 #endif
 
 #ifndef AXIS2_DRIVER_MODEL
@@ -543,7 +558,7 @@
   #define AXIS2_ENCODER_REVERSE         OFF
   #endif
 #endif
-#if AXIS2_DRIVER_MODEL >= ODRIVE_DRIVER_FIRST && AXIS2_DRIVER_MODEL <= ODRIVE_DRIVER_LAST
+#if AXIS2_DRIVER_MODEL == ODRIVE
   #define AXIS2_ODRIVE_PRESENT
   #ifndef AXIS2_ODRIVE_P
   #define AXIS2_ODRIVE_P                 2.0                       // P = proportional
@@ -554,6 +569,9 @@
   #ifndef AXIS2_ODRIVE_D
   #define AXIS2_ODRIVE_D                 1.0                       // D = derivative
   #endif
+#endif
+#if AXIS2_DRIVER_MODEL == KTECH
+  #define AXIS2_KTECH_PRESENT
 #endif
 
 // decode internal mount type, tangent arm, azm wrap
@@ -612,6 +630,9 @@
 #endif
 #ifndef MOUNT_AUTO_HOME_DEFAULT
 #define MOUNT_AUTO_HOME_DEFAULT       OFF                         // ON default find home at boot
+#endif
+#ifndef MOUNT_HOME_AT_OFFSETS
+#define MOUNT_HOME_AT_OFFSETS         OFF                         // ON to incorporate runtime offsets into home position (switches)
 #endif
 #ifndef MOUNT_HORIZON_AVOIDANCE
 #define MOUNT_HORIZON_AVOIDANCE       ON                          // ON allows eq mode horizon avoidance
@@ -778,7 +799,10 @@
 
 // tracking
 #ifndef TRACK_AUTOSTART
-#define TRACK_AUTOSTART               OFF
+#define TRACK_AUTOSTART               OFF                         // begin tracking at startup
+#endif
+#ifndef TRACK_WITHOUT_LIMITS
+#define TRACK_WITHOUT_LIMITS          OFF                         // allow tracking even if limits are disabled
 #endif
 #ifndef TRACK_COMPENSATION_DEFAULT
 #define TRACK_COMPENSATION_DEFAULT    OFF
@@ -1034,6 +1058,9 @@
   #define AXIS3_ENCODER_REVERSE         OFF
   #endif
 #endif
+#if AXIS3_DRIVER_MODEL == KTECH
+  #define AXIS3_KTECH_PRESENT
+#endif
 
 // -----------------------------------------------------------------------------------
 // focuser settings, all
@@ -1228,6 +1255,9 @@
   #define AXIS4_ENCODER_REVERSE         OFF
   #endif
 #endif
+#if AXIS4_DRIVER_MODEL == KTECH
+  #define AXIS4_KTECH_PRESENT
+#endif
 
 // focuser settings, FOCUSER2
 #ifndef AXIS5_DRIVER_MODEL
@@ -1398,6 +1428,9 @@
   #ifndef AXIS5_ENCODER_REVERSE
   #define AXIS5_ENCODER_REVERSE         OFF
   #endif
+#endif
+#if AXIS5_DRIVER_MODEL == KTECH
+  #define AXIS5_KTECH_PRESENT
 #endif
 
 // focuser settings, FOCUSER3
@@ -1570,6 +1603,9 @@
   #define AXIS6_ENCODER_REVERSE         OFF
   #endif
 #endif
+#if AXIS6_DRIVER_MODEL == KTECH
+  #define AXIS6_KTECH_PRESENT
+#endif
 
 // focuser settings, FOCUSER4
 #ifndef AXIS7_DRIVER_MODEL
@@ -1740,6 +1776,9 @@
   #ifndef AXIS7_ENCODER_REVERSE
   #define AXIS7_ENCODER_REVERSE         OFF
   #endif
+#endif
+#if AXIS7_DRIVER_MODEL == KTECH
+  #define AXIS7_KTECH_PRESENT
 #endif
 
 // focuser settings, FOCUSER5
@@ -1912,6 +1951,9 @@
   #define AXIS8_ENCODER_REVERSE         OFF
   #endif
 #endif
+#if AXIS8_DRIVER_MODEL == KTECH
+  #define AXIS8_KTECH_PRESENT
+#endif
 
 // focuser settings, FOCUSER6
 #ifndef AXIS9_DRIVER_MODEL
@@ -2083,6 +2125,9 @@
   #define AXIS9_ENCODER_REVERSE         OFF
   #endif
 #endif
+#if AXIS9_DRIVER_MODEL == KTECH
+  #define AXIS9_KTECH_PRESENT
+#endif
 
 #if defined(AXIS1_STEP_DIR_LEGACY) || defined(AXIS2_STEP_DIR_LEGACY) || defined(AXIS3_STEP_DIR_LEGACY) || \
     defined(AXIS4_STEP_DIR_LEGACY) || defined(AXIS5_STEP_DIR_LEGACY) || defined(AXIS6_STEP_DIR_LEGACY) || \
@@ -2155,7 +2200,20 @@
   #define SERVO_TMC5160_PRESENT
 #endif
 
-#if defined(SERVO_DC_PRESENT) || defined (SERVO_DC_TMC_SPI_PRESENT) || defined(SERVO_TMC2209_PRESENT) || defined (SERVO_TMC5160_PRESENT)
+#if AXIS1_DRIVER_MODEL == SERVO_KTECH || \
+    AXIS2_DRIVER_MODEL == SERVO_KTECH || \
+    AXIS3_DRIVER_MODEL == SERVO_KTECH || \
+    AXIS4_DRIVER_MODEL == SERVO_KTECH || \
+    AXIS5_DRIVER_MODEL == SERVO_KTECH || \
+    AXIS6_DRIVER_MODEL == SERVO_KTECH || \
+    AXIS7_DRIVER_MODEL == SERVO_KTECH || \
+    AXIS8_DRIVER_MODEL == SERVO_KTECH || \
+    AXIS9_DRIVER_MODEL == SERVO_KTECH
+  #define SERVO_KTECH_PRESENT
+#endif
+
+#if defined(SERVO_DC_PRESENT) || defined(SERVO_DC_TMC_SPI_PRESENT) || \
+    defined(SERVO_TMC2209_PRESENT) || defined(SERVO_TMC5160_PRESENT) || defined(SERVO_KTECH_PRESENT)
   #define SERVO_MOTOR_PRESENT
 #endif
 
@@ -2190,7 +2248,19 @@
                                                                   // or 1/0.7583 = 1.32 arc-min/tick;  1.32*60 sec = 79.2 arc sec per encoder tick
 #endif
 
-#if defined(SERVO_MOTOR_PRESENT) || defined(STEP_DIR_MOTOR_PRESENT) || defined(ODRIVE_MOTOR_PRESENT)
+#if defined(AXIS1_KTECH_PRESENT) || \
+    defined(AXIS2_KTECH_PRESENT) || \
+    defined(AXIS3_KTECH_PRESENT) || \
+    defined(AXIS4_KTECH_PRESENT) || \
+    defined(AXIS5_KTECH_PRESENT) || \
+    defined(AXIS6_KTECH_PRESENT) || \
+    defined(AXIS7_KTECH_PRESENT) || \
+    defined(AXIS8_KTECH_PRESENT) || \
+    defined(AXIS9_KTECH_PRESENT)
+  #define KTECH_MOTOR_PRESENT
+#endif
+
+#if defined(SERVO_MOTOR_PRESENT) || defined(STEP_DIR_MOTOR_PRESENT) || defined(ODRIVE_MOTOR_PRESENT) || defined(KTECH_MOTOR_PRESENT)
   #define MOTOR_PRESENT
 #endif
 

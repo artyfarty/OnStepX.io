@@ -5,6 +5,8 @@
 
 #ifdef SERVO_DC_PRESENT
 
+#include "../../../../gpioEx/GpioEx.h"
+
 #if defined(ARDUINO_TEENSY41) && defined(AXIS1_STEP_PIN) && AXIS1_STEP_PIN == 38 && defined(SERVO_ANALOG_WRITE_FREQUENCY)
   // this is only for pin 38 of a Teensy4.1
   IntervalTimer itimer4;
@@ -33,6 +35,11 @@
 ServoDc::ServoDc(uint8_t axisNumber, const ServoDcPins *Pins, const ServoDcSettings *Settings) {
   this->axisNumber = axisNumber;
 
+  strcpy(axisPrefix, "MSG: Axis_ServoDC, ");
+  axisPrefix[9] = '0' + axisNumber;
+  strcpy(axisPrefixWarn, "WRN: Axis_ServoDC, ");
+  axisPrefixWarn[9] = '0' + axisNumber;
+
   this->Pins = Pins;
   enablePin = Pins->enable;
   enabledState = Pins->enabledState;
@@ -50,17 +57,17 @@ void ServoDc::init() {
   ServoDriver::init();
 
   // show velocity control settings
-  VF("MSG: ServoDriver"); V(axisNumber); VF(", Vmax="); V(Settings->velocityMax); VF("% power, Acceleration="); V(Settings->acceleration); VLF("%/s/s");
-  VF("MSG: ServoDriver"); V(axisNumber); VF(", AccelerationFS="); V(accelerationFs); VLF("%/s/fs");
+  VF(axisPrefix); VF("Vmax="); V(Settings->velocityMax); VF("% power, Acceleration="); V(Settings->acceleration); VLF("%/s/s");
+  VF(axisPrefix); VF("AccelerationFS="); V(accelerationFs); VLF("%/s/fs");
 
   #if DEBUG == VERBOSE
-    VF("MSG: ServoDriver"); V(axisNumber);
+    VF(axisPrefix);
     if (model == SERVO_EE) {
-      V(", pins pwm1="); if (Pins->in1 == OFF) VF("OFF"); else V(Pins->in1);
+      V("pins pwm1="); if (Pins->in1 == OFF) VF("OFF"); else V(Pins->in1);
       V(", pwm2="); if (Pins->in2 == OFF) VLF("OFF"); else VL(Pins->in2);
     } else
     if (model == SERVO_PE) {
-      V(", pins dir="); if (Pins->in1 == OFF) VF("OFF"); else V(Pins->in1);
+      V("pins dir="); if (Pins->in1 == OFF) VF("OFF"); else V(Pins->in1);
       V(", pwm="); if (Pins->in2 == OFF) VLF("OFF"); else VL(Pins->in2);
     }
   #endif
@@ -82,7 +89,7 @@ void ServoDc::init() {
 
   // set PWM frequency
   #ifdef SERVO_ANALOG_WRITE_FREQUENCY
-    VF("MSG: Servo"); V(axisNumber); VF(", setting control pins analog frequency "); VL(SERVO_ANALOG_WRITE_FREQUENCY);
+    VF(axisPrefix); VF("setting control pins analog frequency "); VL(SERVO_ANALOG_WRITE_FREQUENCY);
     #ifndef analogWritePin38
       analogWriteFrequency(Pins->in1, SERVO_ANALOG_WRITE_FREQUENCY);
     #endif
@@ -91,7 +98,7 @@ void ServoDc::init() {
 
   // set PWM bits
   #ifdef SERVO_ANALOG_WRITE_RESOLUTION
-    VF("MSG: Servo"); V(axisNumber); VF(", setting control pins analog bits "); VL(SERVO_ANALOG_WRITE_RESOLUTION);
+    VF(axisPrefix); VF("setting control pins analog bits "); VL(SERVO_ANALOG_WRITE_RESOLUTION);
     analogWriteResolution(Pins->in2, SERVO_ANALOG_WRITE_RESOLUTION);
   #endif
 
@@ -110,28 +117,33 @@ void ServoDc::enable(bool state) {
   int32_t power = 0;
 
   enabled = state;
-  if (enablePin == SHARED) {
-    VF("MSG: ServoDriver"); V(axisNumber);
-    VF(", powered "); if (state) { VF("up"); } else { VF("down"); } VLF(" using PE or EE signals");
 
-    if (!enabled) {
-      if (model == SERVO_EE) {
-        if (Pins->inState1 == HIGH) analogWrite(Pins->in1, SERVO_ANALOG_WRITE_RANGE); else analogWrite(Pins->in1, 0);
-        if (Pins->inState2 == HIGH) analogWrite(Pins->in2, SERVO_ANALOG_WRITE_RANGE); else analogWrite(Pins->in2, 0);
-      } else
-      if (model == SERVO_PE) {
-        digitalWriteF(Pins->in1, Pins->inState1);
-        if (Pins->inState2 == HIGH) power = SERVO_ANALOG_WRITE_RANGE; else power = 0; 
-        #ifdef analogWritePin38
-          if (Pins->in2 == 38) analogWritePin38(round(power)); else
-        #endif
-        analogWrite(Pins->in2, round(power));
-      }
+  VF(axisPrefix);
+  if (!enabled) {
+    if (model == SERVO_EE) {
+      VF("EE outputs off");
+      if (Pins->inState1 == HIGH) analogWrite(Pins->in1, SERVO_ANALOG_WRITE_RANGE); else analogWrite(Pins->in1, 0);
+      if (Pins->inState2 == HIGH) analogWrite(Pins->in2, SERVO_ANALOG_WRITE_RANGE); else analogWrite(Pins->in2, 0);
+    } else
+    if (model == SERVO_PE) {
+      VF("PE outputs off");
+      digitalWriteF(Pins->in1, Pins->inState1);
+      if (Pins->inState2 == HIGH) power = SERVO_ANALOG_WRITE_RANGE; else power = 0; 
+      #ifdef analogWritePin38
+        if (Pins->in2 == 38) analogWritePin38(round(power)); else
+      #endif
+      analogWrite(Pins->in2, round(power));
     }
+    if (enablePin != SHARED) {
+      VF(" and powered down using enable pin");
+      digitalWriteF(enablePin, !enabledState);
+    }
+    VLF("");
   } else {
-    VF("MSG: ServoDriver"); V(axisNumber);
-    VF(", powered "); if (state) { VF("up"); } else { VF("down"); } VLF(" using enable pin");
-    if (!enabled) { digitalWriteF(enablePin, !enabledState); } else { digitalWriteF(enablePin, enabledState); }
+    if (enablePin != SHARED) {
+      VLF("powered up using enable pin");
+      digitalWriteF(enablePin, enabledState);
+    }
   }
 
   ServoDriver::updateStatus();
