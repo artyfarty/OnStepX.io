@@ -9,6 +9,8 @@
 #include "../../../lib/gpioEx/GpioEx.h"
 #include "../../../lib/nv/Nv.h"
 
+#include "../Mount.h"
+#include "../limits/Limits.h"
 #include "../park/Park.h"
 
 #if STATUS_MOUNT_LED != OFF && MOUNT_LED_PIN != OFF
@@ -30,13 +32,9 @@ void generalWrapper() { mountStatus.general(); }
 
 // get mount status ready
 void Status::init() {
-  if (!nv.hasValidKey()) {
-    VLF("MSG: Mount, status writing defaults to NV");
-    nv.write(NV_MOUNT_STATUS_BASE, (uint8_t)sound.enabled);
-  }
-
   #if STATUS_BUZZER_MEMORY == ON
-    sound.enabled = nv.read(NV_MOUNT_STATUS_BASE);
+    if (!nv().kv().getOrInit("STATUS_SETTINGS", settings)) { DLF("WRN: Nv, init failed for STATUS_SETTINGS"); }
+    sound.enabled = settings.soundEnabled;
   #endif
 
   #if PARK_STATUS != OFF && PARK_STATUS_PIN != OFF
@@ -85,6 +83,14 @@ void Status::flashRate(int period) {
   #else
     period = period;
   #endif
+}
+
+uint8_t Status::errorCode() {
+  return limits.errorCode();
+}
+
+bool Status::startupAuthorityTrusted() {
+  return mount.startupAuthorityTrusted();
 }
 
 // mount misc. general status indicators

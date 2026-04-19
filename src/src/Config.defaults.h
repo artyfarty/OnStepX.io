@@ -43,6 +43,9 @@
 
 // flag hardware SPI as active
 #ifdef DRIVER_TMC_STEPPER_HW_SPI
+#ifndef DRIVER_TMC_STEPPER
+#define DRIVER_TMC_STEPPER
+#endif
 #define USES_HW_SPI
 #endif
 
@@ -129,6 +132,12 @@
 #define STA_ENABLED true
 #endif
 
+#if OPERATIONAL_MODE == WIFI
+#ifndef NV_WIFI_SETTINGS
+#define NV_WIFI_SETTINGS                                          // allow NV storage of WiFi settings
+#endif
+#endif
+
 #ifndef STA_AP_FALLBACK
 #define STA_AP_FALLBACK               true                        // activate SoftAP if station fails to connect
 #endif
@@ -146,13 +155,13 @@
 #define CAN_PLUS                      OFF                         // Select from CAN_SAN, CAN_ESP32, CAN_MCP2515, CANn_TEENSY4
 #endif
 #ifndef CAN_BAUD
-#define CAN_BAUD                      500000                      // 500000 baud default
+#define CAN_BAUD                      1000000                     // 1000000 baud default
 #endif
 #ifndef CAN_SEND_RATE_MS
-#define CAN_SEND_RATE_MS              25                          // 40 Hz CAN controller send message processing rate
+#define CAN_SEND_RATE_MS              10                          // 100 Hz CAN controller send message processing rate
 #endif
 #ifndef CAN_RECV_RATE_MS
-#define CAN_RECV_RATE_MS              5                           // 200 Hz CAN controller recv. message processing rate
+#define CAN_RECV_RATE_MS              10                          // 100 Hz CAN controller recv message processing rate
 #endif
 #ifndef CAN_RX_PIN
 #define CAN_RX_PIN                    OFF                         // for ESP32 CAN interface
@@ -238,11 +247,8 @@
 #ifndef AXIS1_LIMIT_MAX
 #define AXIS1_LIMIT_MAX               180                         // in degrees
 #endif
-#ifdef AXIS1_SYNC_THRESHOLD_DEGREES                               // maximum distance from absolute encoder pos in degrees for syncs
-#define AXIS1_SYNC_THRESHOLD lround(AXIS1_SYNC_THRESHOLD_DEGREES*AXIS1_STEPS_PER_DEGREE)
-#endif
-#ifndef AXIS1_SYNC_THRESHOLD
-#define AXIS1_SYNC_THRESHOLD          OFF                         // sync threshold in counts (required for absolute encoders) or OFF
+#ifndef AXIS1_LIMIT_SYNC
+#define AXIS1_LIMIT_SYNC              OFF                         // sync limit in degrees, or OFF
 #endif
 #ifndef AXIS1_SENSE_HOME
 #define AXIS1_SENSE_HOME              OFF                         // HIGH or LOW state when clockwise of home position, seen from front
@@ -268,16 +274,6 @@
 
 #if AXIS1_DRIVER_MODEL >= STEP_DIR_DRIVER_FIRST && AXIS1_DRIVER_MODEL <= STEP_DIR_DRIVER_LAST
   #define AXIS1_STEP_DIR_PRESENT
-
-  #if AXIS1_DRIVER_MODEL >= TMC_DRIVER_FIRST
-    #if AXIS1_DRIVER_MODEL >= TMC_UART_DRIVER_FIRST 
-      #define AXIS1_STEP_DIR_TMC_UART
-    #else
-      #define AXIS1_STEP_DIR_TMC_SPI
-    #endif
-  #else
-    #define AXIS1_STEP_DIR_LEGACY
-  #endif
 
   #ifndef AXIS1_STEP_STATE
   #define AXIS1_STEP_STATE              HIGH                      // default signal transition state for a step
@@ -324,37 +320,36 @@
   #define AXIS1_SERVO_PH2_STATE         LOW                       // default (inactive) motor driver state, IN2 or ENABLE (pwm) pin
   #endif
 
-  #ifdef AXIS1_SERVO_VELOCITY_MAX_DPS
-  #define AXIS1_SERVO_VELOCITY_MAX      lround(AXIS1_SERVO_VELOCITY_MAX_DPS*AXIS1_MOTOR_STEPS_PER_DEGREE)
-  #endif
-  #ifndef AXIS1_SERVO_VELOCITY_MAX
-  #define AXIS1_SERVO_VELOCITY_MAX      100                       // max velocity, in % for DC motors, in steps/s for stepper motors
-  #endif
-  #ifndef AXIS1_SERVO_VELOCITY_FACTOR
-  #define AXIS1_SERVO_VELOCITY_FACTOR   frequency*0               // converts frequency (counts per second) to velocity (in steps per second or DC motor PWM ADU range)
-  #endif
-  #ifndef AXIS1_SERVO_VELOCITY_PWMTHRS                            // velocity (in steps per second) to switch from stealthChop to
-  #define AXIS1_SERVO_VELOCITY_PWMTHRS  OFF                       // spreadCycle mode, should happen just above the 2x sidereal rate
-  #endif                                                          // for TMC2209 or TMC5160 only
   #ifndef AXIS1_SERVO_ACCELERATION
-  #define AXIS1_SERVO_ACCELERATION      20                        // acceleration, in %/s
+  #define AXIS1_SERVO_ACCELERATION      100                       // acceleration limit, in %/s
   #endif
+  #ifndef AXIS1_SERVO_VELOCITY_PWMTHRS
+  #define AXIS1_SERVO_VELOCITY_PWMTHRS  OFF                       // velocity (in steps/s) to switch from stealthChop to spreadCycle
+  #endif                                                          // should happen at the 2x sidereal rate, for TMC2209/TMC5160 only
+  #ifndef AXIS1_MOTOR_STEPS_PER_DEGREE
+  #define AXIS1_MOTOR_STEPS_PER_DEGREE  AXIS1_STEPS_PER_DEGREE    // for calculating ratio of encoder counts/deg to motor steps/deg
+  #endif                                                          // for TMC stepper motors only
+  #ifndef AXIS1_SERVO_DC_PWR_MIN                          
+  #define AXIS1_SERVO_DC_PWR_MIN        0.0F                      // minimum power just below where axis motion starts, in %
+  #endif                                                          // approximate, for DC motors only
+  #ifndef AXIS1_SERVO_DC_PWR_MAX
+  #define AXIS1_SERVO_DC_PWR_MAX        100.0F                    // power required for fastest slew rate, in %
+  #endif                                                          // approximate, for DC motors only
+
   #ifndef AXIS1_SERVO_FEEDBACK
-  #define AXIS1_SERVO_FEEDBACK          FB_PID                    // type of feedback: FB_PID
+  #define AXIS1_SERVO_FEEDBACK          DUAL_PID                  // type of feedback: DUAL_PID
   #endif
-
-  #ifndef AXIS1_SERVO_FLTR
-  #define AXIS1_SERVO_FLTR              OFF                       // servo encoder filter: OFF
+  #ifndef AXIS1_PID_SENSITIVITY
+  #define AXIS1_PID_SENSITIVITY         0                         // 0 to use slewing state, or % power for 100% pid set two (_GOTO)
   #endif
-
   #ifndef AXIS1_PID_P
-  #define AXIS1_PID_P                   2.0                       // P = proportional
+  #define AXIS1_PID_P                   0.0                       // P = proportional
   #endif
   #ifndef AXIS1_PID_I
-  #define AXIS1_PID_I                   5.0                       // I = integral
+  #define AXIS1_PID_I                   0.0                       // I = integral
   #endif
   #ifndef AXIS1_PID_D
-  #define AXIS1_PID_D                   1.0                       // D = derivative
+  #define AXIS1_PID_D                   0.0                       // D = derivative
   #endif
   #ifndef AXIS1_PID_P_GOTO
   #define AXIS1_PID_P_GOTO              AXIS1_PID_P               // P = proportional
@@ -365,10 +360,10 @@
   #ifndef AXIS1_PID_D_GOTO
   #define AXIS1_PID_D_GOTO              AXIS1_PID_D               // D = derivative
   #endif
-  #ifndef AXIS1_PID_SENSITIVITY
-  #define AXIS1_PID_SENSITIVITY         0                         // 0 to use slewing state, or % power for 100% pid set two (_GOTO)
-  #endif
 
+  #ifndef AXIS1_SERVO_FLTR
+  #define AXIS1_SERVO_FLTR              OFF                       // servo encoder filter: OFF
+  #endif
   #ifndef AXIS1_ENCODER
   #define AXIS1_ENCODER                 AB                        // type of encoder: AB, CW_CCW, PULSE_DIR, PULSE_ONLY, SERIAL_BRIDGE
   #endif
@@ -379,6 +374,7 @@
   #define AXIS1_ENCODER_REVERSE         OFF                       // reverse count direction of encoder
   #endif
 #endif
+
 #if AXIS1_DRIVER_MODEL == ODRIVE
   #define AXIS1_ODRIVE_PRESENT
   #ifndef AXIS1_ODRIVE_P
@@ -391,8 +387,13 @@
   #define AXIS1_ODRIVE_D                1.0                       // D = derivative
   #endif
 #endif
+
 #if AXIS1_DRIVER_MODEL == KTECH
   #define AXIS1_KTECH_PRESENT
+#endif
+
+#if AXIS1_DRIVER_MODEL == MKS42D
+  #define AXIS1_MKS42D_PRESENT
 #endif
 
 #ifndef AXIS2_DRIVER_MODEL
@@ -419,11 +420,8 @@
 #ifndef AXIS2_LIMIT_MAX
 #define AXIS2_LIMIT_MAX               90                          // in degrees
 #endif
-#ifdef AXIS2_SYNC_THRESHOLD_DEGREES
-#define AXIS2_SYNC_THRESHOLD lround(AXIS2_SYNC_THRESHOLD_DEGREES*AXIS2_STEPS_PER_DEGREE)
-#endif
-#ifndef AXIS2_SYNC_THRESHOLD
-#define AXIS2_SYNC_THRESHOLD          OFF
+#ifndef AXIS2_LIMIT_SYNC
+#define AXIS2_LIMIT_SYNC              OFF                         // sync limit in degrees, or OFF
 #endif
 #ifndef AXIS2_SENSE_HOME
 #define AXIS2_SENSE_HOME              OFF                         // HIGH or LOW state when clockwise of home position, seen from above
@@ -446,17 +444,9 @@
 #ifndef AXIS2_SENSE_LIMIT_INIT
 #define AXIS2_SENSE_LIMIT_INIT        LIMIT_SENSE_INIT            // pin mode for limit sensing
 #endif
+
 #if AXIS2_DRIVER_MODEL >= STEP_DIR_DRIVER_FIRST && AXIS2_DRIVER_MODEL <= STEP_DIR_DRIVER_LAST
   #define AXIS2_STEP_DIR_PRESENT
-  #if AXIS2_DRIVER_MODEL >= TMC_DRIVER_FIRST
-    #if AXIS2_DRIVER_MODEL >= TMC_UART_DRIVER_FIRST 
-      #define AXIS2_STEP_DIR_TMC_UART
-    #else
-      #define AXIS2_STEP_DIR_TMC_SPI
-    #endif
-  #else
-    #define AXIS2_STEP_DIR_LEGACY
-  #endif
 
   #ifndef AXIS2_STEP_STATE
   #define AXIS2_STEP_STATE              HIGH
@@ -503,37 +493,36 @@
   #define AXIS2_SERVO_PH2_STATE         LOW
   #endif
 
-  #ifdef AXIS2_SERVO_VELOCITY_MAX_DPS
-  #define AXIS2_SERVO_VELOCITY_MAX      lround(AXIS2_SERVO_VELOCITY_MAX_DPS*AXIS2_MOTOR_STEPS_PER_DEGREE)
-  #endif
-  #ifndef AXIS2_SERVO_VELOCITY_MAX
-  #define AXIS2_SERVO_VELOCITY_MAX      100
-  #endif
-  #ifndef AXIS2_SERVO_VELOCITY_FACTOR
-  #define AXIS2_SERVO_VELOCITY_FACTOR   frequency*0
+  #ifndef AXIS2_SERVO_ACCELERATION
+  #define AXIS2_SERVO_ACCELERATION      100
   #endif
   #ifndef AXIS2_SERVO_VELOCITY_PWMTHRS
   #define AXIS2_SERVO_VELOCITY_PWMTHRS  OFF
   #endif
-  #ifndef AXIS2_SERVO_ACCELERATION
-  #define AXIS2_SERVO_ACCELERATION      20
+  #ifndef AXIS2_MOTOR_STEPS_PER_DEGREE
+  #define AXIS2_MOTOR_STEPS_PER_DEGREE  AXIS2_STEPS_PER_DEGREE
+  #endif   
+  #ifndef AXIS2_SERVO_DC_PWR_MIN
+  #define AXIS2_SERVO_DC_PWR_MIN        0.0F
   #endif
+  #ifndef AXIS2_SERVO_DC_PWR_MAX
+  #define AXIS2_SERVO_DC_PWR_MAX        100.0F
+  #endif
+
   #ifndef AXIS2_SERVO_FEEDBACK
-  #define AXIS2_SERVO_FEEDBACK          FB_PID
+  #define AXIS2_SERVO_FEEDBACK          DUAL_PID
   #endif
-
-  #ifndef AXIS2_SERVO_FLTR
-  #define AXIS2_SERVO_FLTR              OFF
+  #ifndef AXIS2_PID_SENSITIVITY
+  #define AXIS2_PID_SENSITIVITY         0
   #endif
-
   #ifndef AXIS2_PID_P
-  #define AXIS2_PID_P                   2.0
+  #define AXIS2_PID_P                   0.0
   #endif
   #ifndef AXIS2_PID_I
-  #define AXIS2_PID_I                   5.0
+  #define AXIS2_PID_I                   0.0
   #endif
   #ifndef AXIS2_PID_D
-  #define AXIS2_PID_D                   1.0
+  #define AXIS2_PID_D                   0.0
   #endif
   #ifndef AXIS2_PID_P_GOTO
   #define AXIS2_PID_P_GOTO              AXIS2_PID_P
@@ -544,10 +533,10 @@
   #ifndef AXIS2_PID_D_GOTO
   #define AXIS2_PID_D_GOTO              AXIS2_PID_D
   #endif
-  #ifndef AXIS2_PID_SENSITIVITY
-  #define AXIS2_PID_SENSITIVITY         0
-  #endif
 
+  #ifndef AXIS2_SERVO_FLTR
+  #define AXIS2_SERVO_FLTR              OFF
+  #endif
   #ifndef AXIS2_ENCODER
   #define AXIS2_ENCODER                 AB
   #endif
@@ -558,6 +547,7 @@
   #define AXIS2_ENCODER_REVERSE         OFF
   #endif
 #endif
+
 #if AXIS2_DRIVER_MODEL == ODRIVE
   #define AXIS2_ODRIVE_PRESENT
   #ifndef AXIS2_ODRIVE_P
@@ -570,8 +560,13 @@
   #define AXIS2_ODRIVE_D                 1.0                       // D = derivative
   #endif
 #endif
+
 #if AXIS2_DRIVER_MODEL == KTECH
   #define AXIS2_KTECH_PRESENT
+#endif
+
+#if AXIS2_DRIVER_MODEL == MKS42D
+  #define AXIS2_MKS42D_PRESENT
 #endif
 
 // decode internal mount type, tangent arm, azm wrap
@@ -624,6 +619,15 @@
 #endif
 #ifndef MOUNT_COORDS_MEMORY
 #define MOUNT_COORDS_MEMORY           OFF                         // ON Enables mount position memory
+#endif
+// SA_STRICT requires an authority source
+// SA_AUTO grants legacy session trust only when neither paired absolute authority nor coordinate memory are configured
+// SA_PERMISSIVE always grants boot trust
+#ifndef MOUNT_STARTUP_MODE
+#define MOUNT_STARTUP_MODE            SA_AUTO
+#endif
+#ifndef NV_INIT_ERROR_REVOKES_AUTHORITY
+#define NV_INIT_ERROR_REVOKES_AUTHORITY ON                        // ON revokes startup authority trust if NV reports an init/read fault
 #endif
 #ifndef MOUNT_ENABLE_IN_STANDBY
 #define MOUNT_ENABLE_IN_STANDBY       OFF                         // ON Enables mount motor drivers in standby
@@ -734,6 +738,12 @@
 #ifndef LIMIT_STRICT
 #define LIMIT_STRICT                  ON                          // ON enables Mount limits at startup if date/time are set
 #endif
+#ifndef LIMIT_RECOVERY
+#define LIMIT_RECOVERY                OFF                         // ON allows 1s for gotos away from horizon, meridian w, and axis1 max limits
+#endif
+#ifndef LIMIT_RECOVERY_WITH_TRACKING
+#define LIMIT_RECOVERY_WITH_TRACKING  OFF                         // ON to automatically enable tracking on limit recovery
+#endif
 
 // st4
 #ifndef ST4_INTERFACE
@@ -768,10 +778,6 @@
 #define PARK_STATUS                   OFF
 #endif
 
-#ifndef PARK_STRICT
-#define PARK_STRICT                   OFF
-#endif
-
 // pec
 #ifndef PEC_STEPS_PER_WORM_ROTATION
 #define PEC_STEPS_PER_WORM_ROTATION   0
@@ -799,22 +805,22 @@
 
 // tracking
 #ifndef TRACK_AUTOSTART
-#define TRACK_AUTOSTART               OFF                         // begin tracking at startup
+#define TRACK_AUTOSTART               OFF                         // automatically begins tracking at startup
 #endif
 #ifndef TRACK_WITHOUT_LIMITS
-#define TRACK_WITHOUT_LIMITS          OFF                         // allow tracking even if limits are disabled
+#define TRACK_WITHOUT_LIMITS          OFF                         // allows tracking even if limits are disabled
 #endif
 #ifndef TRACK_COMPENSATION_DEFAULT
-#define TRACK_COMPENSATION_DEFAULT    OFF
+#define TRACK_COMPENSATION_DEFAULT    OFF                         // use OFF, REFRACTION, REFRACTION_DUAL, MODEL, MODEL_DUAL
 #endif
 #ifndef TRACK_COMPENSATION_MEMORY
-#define TRACK_COMPENSATION_MEMORY     OFF
+#define TRACK_COMPENSATION_MEMORY     OFF                         // remembers the last runtime tracking compensation setting
 #endif
 #ifndef TRACK_BACKLASH_RATE
-#define TRACK_BACKLASH_RATE           25
-#endif
+#define TRACK_BACKLASH_RATE           25                          // the backlash takeup rate in x the sidereal rate
+#endif                                                            // this must be within stepper motors torque limits (no acceleration)
 #ifndef TRACKING_RATE_DEFAULT_HZ
-  #define TRACKING_RATE_DEFAULT_HZ    SIDEREAL_RATE_HZ
+  #define TRACKING_RATE_DEFAULT_HZ    SIDEREAL_RATE_HZ            // the normal sidereal tracking rate
 #endif
 
 // slewing
@@ -928,9 +934,6 @@
 #ifndef AXIS3_LIMIT_MAX
 #define AXIS3_LIMIT_MAX               180                         // in degrees
 #endif
-#ifndef AXIS3_SYNC_THRESHOLD
-#define AXIS3_SYNC_THRESHOLD          OFF
-#endif
 #ifndef AXIS3_SENSE_HOME
 #define AXIS3_SENSE_HOME              OFF
 #endif
@@ -951,15 +954,6 @@
 #endif
 #if AXIS3_DRIVER_MODEL >= STEP_DIR_DRIVER_FIRST && AXIS3_DRIVER_MODEL <= STEP_DIR_DRIVER_LAST
   #define AXIS3_STEP_DIR_PRESENT
-  #if AXIS3_DRIVER_MODEL >= TMC_DRIVER_FIRST
-    #if AXIS3_DRIVER_MODEL >= TMC_UART_DRIVER_FIRST 
-      #define AXIS3_STEP_DIR_TMC_UART
-    #else
-      #define AXIS3_STEP_DIR_TMC_SPI
-    #endif
-  #else
-    #define AXIS3_STEP_DIR_LEGACY
-  #endif
 
   #ifndef AXIS3_STEP_STATE
   #define AXIS3_STEP_STATE              HIGH
@@ -1006,48 +1000,38 @@
   #define AXIS3_SERVO_PH2_STATE         LOW
   #endif
 
-  #ifdef AXIS3_SERVO_VELOCITY_MAX_DPS
-  #define AXIS3_SERVO_VELOCITY_MAX      lround(AXIS3_SERVO_VELOCITY_MAX_DPS*AXIS3_MOTOR_STEPS_PER_DEGREE)
-  #endif
-  #ifndef AXIS3_SERVO_VELOCITY_MAX
-  #define AXIS3_SERVO_VELOCITY_MAX      100
-  #endif
-  #ifndef AXIS3_SERVO_VELOCITY_FACTOR
-  #define AXIS3_SERVO_VELOCITY_FACTOR   frequency*0
-  #endif
   #ifndef AXIS3_SERVO_ACCELERATION
-  #define AXIS3_SERVO_ACCELERATION      20
+  #define AXIS3_SERVO_ACCELERATION      100
   #endif
+  #ifndef AXIS3_SERVO_VELOCITY_PWMTHRS
+  #define AXIS3_SERVO_VELOCITY_PWMTHRS  OFF
+  #endif                            
+  #ifndef AXIS3_MOTOR_STEPS_PER_DEGREE
+  #define AXIS3_MOTOR_STEPS_PER_DEGREE  AXIS3_STEPS_PER_DEGREE
+  #endif   
+  #ifndef AXIS3_SERVO_DC_PWR_MIN
+  #define AXIS3_SERVO_DC_PWR_MIN        0.0F
+  #endif
+  #ifndef AXIS3_SERVO_DC_PWR_MAX
+  #define AXIS3_SERVO_DC_PWR_MAX        100.0F
+  #endif
+
   #ifndef AXIS3_SERVO_FEEDBACK
-  #define AXIS3_SERVO_FEEDBACK          FB_PID
+  #define AXIS3_SERVO_FEEDBACK          PID
+  #endif
+  #ifndef AXIS3_PID_P
+  #define AXIS3_PID_P                   0.0
+  #endif
+  #ifndef AXIS3_PID_I
+  #define AXIS3_PID_I                   0.0
+  #endif
+  #ifndef AXIS3_PID_D
+  #define AXIS3_PID_D                   0.0
   #endif
 
   #ifndef AXIS3_SERVO_FLTR
   #define AXIS3_SERVO_FLTR              OFF
   #endif
-
-  #ifndef AXIS3_PID_P
-  #define AXIS3_PID_P                   2.0
-  #endif
-  #ifndef AXIS3_PID_I
-  #define AXIS3_PID_I                   5.0
-  #endif
-  #ifndef AXIS3_PID_D
-  #define AXIS3_PID_D                   1.0
-  #endif
-  #ifndef AXIS3_PID_P_GOTO
-  #define AXIS3_PID_P_GOTO              AXIS3_PID_P
-  #endif
-  #ifndef AXIS3_PID_I_GOTO
-  #define AXIS3_PID_I_GOTO              AXIS3_PID_I
-  #endif
-  #ifndef AXIS3_PID_D_GOTO
-  #define AXIS3_PID_D_GOTO              AXIS3_PID_D
-  #endif
-  #ifndef AXIS3_PID_SENSITIVITY
-  #define AXIS3_PID_SENSITIVITY         0
-  #endif
-
   #ifndef AXIS3_ENCODER
   #define AXIS3_ENCODER                 AB
   #endif
@@ -1058,8 +1042,13 @@
   #define AXIS3_ENCODER_REVERSE         OFF
   #endif
 #endif
+
 #if AXIS3_DRIVER_MODEL == KTECH
   #define AXIS3_KTECH_PRESENT
+#endif
+
+#if AXIS3_DRIVER_MODEL == MKS42D
+  #define AXIS3_MKS42D_PRESENT
 #endif
 
 // -----------------------------------------------------------------------------------
@@ -1101,6 +1090,9 @@
 #ifndef AXIS4_POWER_DOWN_TIME
 #define AXIS4_POWER_DOWN_TIME         30000                       // power down time in milliseconds
 #endif
+#ifndef AXIS4_SLAVED_TO_FOCUSER
+#define AXIS4_SLAVED_TO_FOCUSER       0                           // focuser to slave to, or 0 to disable
+#endif
 #ifndef AXIS4_ENABLE_STATE
 #define AXIS4_ENABLE_STATE            LOW                         // enable pin state when driver is active
 #endif
@@ -1125,9 +1117,6 @@
 #ifndef AXIS4_LIMIT_MAX
 #define AXIS4_LIMIT_MAX               50                          // in mm
 #endif
-#ifndef AXIS4_SYNC_THRESHOLD
-#define AXIS4_SYNC_THRESHOLD          OFF
-#endif
 #ifndef AXIS4_HOME_DEFAULT
 #define AXIS4_HOME_DEFAULT            MIDDLE                      // use MINIMUM (zero), MIDDLE (half travel), MAXIMUM (full travel), or a position in microns
 #endif
@@ -1149,17 +1138,9 @@
 #ifndef AXIS4_SENSE_LIMIT_INIT
 #define AXIS4_SENSE_LIMIT_INIT        INPUT_PULLUP
 #endif
+
 #if AXIS4_DRIVER_MODEL >= STEP_DIR_DRIVER_FIRST && AXIS4_DRIVER_MODEL <= STEP_DIR_DRIVER_LAST
   #define AXIS4_STEP_DIR_PRESENT
-  #if AXIS4_DRIVER_MODEL >= TMC_DRIVER_FIRST
-    #if AXIS4_DRIVER_MODEL >= TMC_UART_DRIVER_FIRST 
-      #define AXIS4_STEP_DIR_TMC_UART
-    #else
-      #define AXIS4_STEP_DIR_TMC_SPI
-    #endif
-  #else
-    #define AXIS4_STEP_DIR_LEGACY
-  #endif
 
   #ifndef AXIS4_STEP_STATE
   #define AXIS4_STEP_STATE              HIGH
@@ -1206,45 +1187,38 @@
   #define AXIS4_SERVO_PH2_STATE         LOW
   #endif
 
-  #ifndef AXIS4_SERVO_VELOCITY_MAX
-  #define AXIS4_SERVO_VELOCITY_MAX      100
-  #endif
-  #ifndef AXIS4_SERVO_VELOCITY_FACTOR
-  #define AXIS4_SERVO_VELOCITY_FACTOR   frequency*0
-  #endif
   #ifndef AXIS4_SERVO_ACCELERATION
-  #define AXIS4_SERVO_ACCELERATION      20
+  #define AXIS4_SERVO_ACCELERATION      100
   #endif
+  #ifndef AXIS4_SERVO_VELOCITY_PWMTHRS
+  #define AXIS4_SERVO_VELOCITY_PWMTHRS  OFF
+  #endif                            
+  #ifndef AXIS4_MOTOR_STEPS_PER_DEGREE
+  #define AXIS4_MOTOR_STEPS_PER_DEGREE  AXIS4_STEPS_PER_DEGREE
+  #endif   
+  #ifndef AXIS4_SERVO_DC_PWR_MIN
+  #define AXIS4_SERVO_DC_PWR_MIN        0.0F
+  #endif
+  #ifndef AXIS4_SERVO_DC_PWR_MAX
+  #define AXIS4_SERVO_DC_PWR_MAX        100.0F
+  #endif
+
   #ifndef AXIS4_SERVO_FEEDBACK
-  #define AXIS4_SERVO_FEEDBACK          FB_PID
+  #define AXIS4_SERVO_FEEDBACK          PID
+  #endif
+  #ifndef AXIS4_PID_P
+  #define AXIS4_PID_P                   0.0
+  #endif
+  #ifndef AXIS4_PID_I
+  #define AXIS4_PID_I                   0.0
+  #endif
+  #ifndef AXIS4_PID_D
+  #define AXIS4_PID_D                   0.0
   #endif
 
   #ifndef AXIS4_SERVO_FLTR
   #define AXIS4_SERVO_FLTR              OFF
   #endif
-
-  #ifndef AXIS4_PID_P
-  #define AXIS4_PID_P                 2.0
-  #endif
-  #ifndef AXIS4_PID_I
-  #define AXIS4_PID_I                 5.0
-  #endif
-  #ifndef AXIS4_PID_D
-  #define AXIS4_PID_D                 1.0
-  #endif
-  #ifndef AXIS4_PID_P_GOTO
-  #define AXIS4_PID_P_GOTO            AXIS4_PID_P
-  #endif
-  #ifndef AXIS4_PID_I_GOTO
-  #define AXIS4_PID_I_GOTO            AXIS4_PID_I
-  #endif
-  #ifndef AXIS4_PID_D_GOTO
-  #define AXIS4_PID_D_GOTO            AXIS4_PID_D
-  #endif
-  #ifndef AXIS4_PID_SENSITIVITY
-  #define AXIS4_PID_SENSITIVITY         0
-  #endif
-
   #ifndef AXIS4_ENCODER
   #define AXIS4_ENCODER                 AB
   #endif
@@ -1255,8 +1229,13 @@
   #define AXIS4_ENCODER_REVERSE         OFF
   #endif
 #endif
+
 #if AXIS4_DRIVER_MODEL == KTECH
   #define AXIS4_KTECH_PRESENT
+#endif
+
+#if AXIS4_DRIVER_MODEL == MKS42D
+  #define AXIS4_MKS42D_PRESENT
 #endif
 
 // focuser settings, FOCUSER2
@@ -1274,6 +1253,9 @@
 #endif
 #ifndef AXIS5_POWER_DOWN_TIME
 #define AXIS5_POWER_DOWN_TIME         30000
+#endif
+#ifndef AXIS5_SLAVED_TO_FOCUSER
+#define AXIS5_SLAVED_TO_FOCUSER       0
 #endif
 #ifndef AXIS5_ENABLE_STATE
 #define AXIS5_ENABLE_STATE            LOW
@@ -1299,9 +1281,6 @@
 #ifndef AXIS5_LIMIT_MAX
 #define AXIS5_LIMIT_MAX               50
 #endif
-#ifndef AXIS5_SYNC_THRESHOLD
-#define AXIS5_SYNC_THRESHOLD          OFF
-#endif
 #ifndef AXIS5_HOME_DEFAULT
 #define AXIS5_HOME_DEFAULT            MIDDLE
 #endif
@@ -1323,18 +1302,10 @@
 #ifndef AXIS5_SENSE_LIMIT_INIT
 #define AXIS5_SENSE_LIMIT_INIT        INPUT_PULLUP
 #endif
+
 #if AXIS5_DRIVER_MODEL >= STEP_DIR_DRIVER_FIRST && AXIS5_DRIVER_MODEL <= STEP_DIR_DRIVER_LAST
   #define AXIS5_STEP_DIR_PRESENT
-  #if AXIS5_DRIVER_MODEL >= TMC_DRIVER_FIRST
-    #if AXIS5_DRIVER_MODEL >= TMC_UART_DRIVER_FIRST 
-      #define AXIS5_STEP_DIR_TMC_UART
-    #else
-      #define AXIS5_STEP_DIR_TMC_SPI
-    #endif
-  #else
-    #define AXIS5_STEP_DIR_LEGACY
-  #endif
-
+  
   #ifndef AXIS5_STEP_STATE
   #define AXIS5_STEP_STATE              HIGH
   #endif
@@ -1380,31 +1351,33 @@
   #define AXIS5_SERVO_PH2_STATE         LOW
   #endif
 
-  #ifndef AXIS5_SERVO_VELOCITY_MAX
-  #define AXIS5_SERVO_VELOCITY_MAX      100
-  #endif
-  #ifndef AXIS5_SERVO_VELOCITY_FACTOR
-  #define AXIS5_SERVO_VELOCITY_FACTOR   frequency*0
-  #endif
   #ifndef AXIS5_SERVO_ACCELERATION
-  #define AXIS5_SERVO_ACCELERATION      20
+  #define AXIS5_SERVO_ACCELERATION      100
   #endif
+  #ifndef AXIS5_SERVO_VELOCITY_PWMTHRS
+  #define AXIS5_SERVO_VELOCITY_PWMTHRS  OFF
+  #endif                            
+  #ifndef AXIS5_MOTOR_STEPS_PER_DEGREE
+  #define AXIS5_MOTOR_STEPS_PER_DEGREE  AXIS5_STEPS_PER_DEGREE
+  #endif   
+  #ifndef AXIS5_SERVO_DC_PWR_MIN
+  #define AXIS5_SERVO_DC_PWR_MIN        0.0F
+  #endif
+  #ifndef AXIS5_SERVO_DC_PWR_MAX
+  #define AXIS5_SERVO_DC_PWR_MAX        100.0F
+  #endif
+
   #ifndef AXIS5_SERVO_FEEDBACK
-  #define AXIS5_SERVO_FEEDBACK          FB_PID
+  #define AXIS5_SERVO_FEEDBACK          PID
   #endif
-
-  #ifndef AXIS5_SERVO_FLTR
-  #define AXIS5_SERVO_FLTR              OFF
-  #endif
-
   #ifndef AXIS5_PID_P
-  #define AXIS5_PID_P                   2.0
+  #define AXIS5_PID_P                   0.0
   #endif
   #ifndef AXIS5_PID_I
-  #define AXIS5_PID_I                   5.0
+  #define AXIS5_PID_I                   0.0
   #endif
   #ifndef AXIS5_PID_D
-  #define AXIS5_PID_D                   1.0
+  #define AXIS5_PID_D                   0.0
   #endif
   #ifndef AXIS5_PID_P_GOTO
   #define AXIS5_PID_P_GOTO              AXIS5_PID_P
@@ -1415,10 +1388,10 @@
   #ifndef AXIS5_PID_D_GOTO
   #define AXIS5_PID_D_GOTO              AXIS5_PID_D
   #endif
-  #ifndef AXIS5_PID_SENSITIVITY
-  #define AXIS5_PID_SENSITIVITY         0
-  #endif
 
+  #ifndef AXIS5_SERVO_FLTR
+  #define AXIS5_SERVO_FLTR              OFF
+  #endif
   #ifndef AXIS5_ENCODER
   #define AXIS5_ENCODER                 AB
   #endif
@@ -1429,8 +1402,13 @@
   #define AXIS5_ENCODER_REVERSE         OFF
   #endif
 #endif
+
 #if AXIS5_DRIVER_MODEL == KTECH
   #define AXIS5_KTECH_PRESENT
+#endif
+
+#if AXIS5_DRIVER_MODEL == MKS42D
+  #define AXIS5_MKS42D_PRESENT
 #endif
 
 // focuser settings, FOCUSER3
@@ -1448,6 +1426,9 @@
 #endif
 #ifndef AXIS6_POWER_DOWN_TIME
 #define AXIS6_POWER_DOWN_TIME         30000
+#endif
+#ifndef AXIS6_SLAVED_TO_FOCUSER
+#define AXIS6_SLAVED_TO_FOCUSER       0
 #endif
 #ifndef AXIS6_ENABLE_STATE
 #define AXIS6_ENABLE_STATE            LOW
@@ -1473,9 +1454,6 @@
 #ifndef AXIS6_LIMIT_MAX
 #define AXIS6_LIMIT_MAX               50
 #endif
-#ifndef AXIS6_SYNC_THRESHOLD
-#define AXIS6_SYNC_THRESHOLD          OFF
-#endif
 #ifndef AXIS6_HOME_DEFAULT
 #define AXIS6_HOME_DEFAULT            MIDDLE
 #endif
@@ -1497,17 +1475,9 @@
 #ifndef AXIS6_SENSE_LIMIT_INIT
 #define AXIS6_SENSE_LIMIT_INIT        INPUT_PULLUP
 #endif
+
 #if AXIS6_DRIVER_MODEL >= STEP_DIR_DRIVER_FIRST && AXIS6_DRIVER_MODEL <= STEP_DIR_DRIVER_LAST
   #define AXIS6_STEP_DIR_PRESENT
-  #if AXIS6_DRIVER_MODEL >= TMC_DRIVER_FIRST
-    #if AXIS6_DRIVER_MODEL >= TMC_UART_DRIVER_FIRST 
-      #define AXIS6_STEP_DIR_TMC_UART
-    #else
-      #define AXIS6_STEP_DIR_TMC_SPI
-    #endif
-  #else
-    #define AXIS6_STEP_DIR_LEGACY
-  #endif
 
   #ifndef AXIS6_STEP_STATE
   #define AXIS6_STEP_STATE              HIGH
@@ -1554,45 +1524,38 @@
   #define AXIS6_SERVO_PH2_STATE         LOW
   #endif
 
-  #ifndef AXIS6_SERVO_VELOCITY_MAX
-  #define AXIS6_SERVO_VELOCITY_MAX      100
-  #endif
-  #ifndef AXIS6_SERVO_VELOCITY_FACTOR
-  #define AXIS6_SERVO_VELOCITY_FACTOR   frequency*0
-  #endif
   #ifndef AXIS6_SERVO_ACCELERATION
-  #define AXIS6_SERVO_ACCELERATION      20
+  #define AXIS6_SERVO_ACCELERATION      100
   #endif
+  #ifndef AXIS6_SERVO_VELOCITY_PWMTHRS
+  #define AXIS6_SERVO_VELOCITY_PWMTHRS  OFF
+  #endif                            
+  #ifndef AXIS6_MOTOR_STEPS_PER_DEGREE
+  #define AXIS6_MOTOR_STEPS_PER_DEGREE  AXIS6_STEPS_PER_DEGREE
+  #endif   
+  #ifndef AXIS6_SERVO_DC_PWR_MIN
+  #define AXIS6_SERVO_DC_PWR_MIN        0.0F
+  #endif
+  #ifndef AXIS6_SERVO_DC_PWR_MAX
+  #define AXIS6_SERVO_DC_PWR_MAX        100.0F
+  #endif
+
   #ifndef AXIS6_SERVO_FEEDBACK
-  #define AXIS6_SERVO_FEEDBACK          FB_PID
+  #define AXIS6_SERVO_FEEDBACK          PID
+  #endif
+  #ifndef AXIS6_PID_P
+  #define AXIS6_PID_P                   0.0
+  #endif
+  #ifndef AXIS6_PID_I
+  #define AXIS6_PID_I                   0.0
+  #endif
+  #ifndef AXIS6_PID_D
+  #define AXIS6_PID_D                   0.0
   #endif
 
   #ifndef AXIS6_SERVO_FLTR
   #define AXIS6_SERVO_FLTR              OFF
   #endif
-
-  #ifndef AXIS6_PID_P
-  #define AXIS6_PID_P                   2.0
-  #endif
-  #ifndef AXIS6_PID_I
-  #define AXIS6_PID_I                   5.0
-  #endif
-  #ifndef AXIS6_PID_D
-  #define AXIS6_PID_D                   1.0
-  #endif
-  #ifndef AXIS6_PID_P_GOTO
-  #define AXIS6_PID_P_GOTO              AXIS6_PID_P
-  #endif
-  #ifndef AXIS6_PID_I_GOTO
-  #define AXIS6_PID_I_GOTO              AXIS6_PID_I
-  #endif
-  #ifndef AXIS6_PID_D_GOTO
-  #define AXIS6_PID_D_GOTO              AXIS6_PID_D
-  #endif
-  #ifndef AXIS6_PID_SENSITIVITY
-  #define AXIS6_PID_SENSITIVITY         0
-  #endif
-
   #ifndef AXIS6_ENCODER
   #define AXIS6_ENCODER                 AB
   #endif
@@ -1603,8 +1566,13 @@
   #define AXIS6_ENCODER_REVERSE         OFF
   #endif
 #endif
+
 #if AXIS6_DRIVER_MODEL == KTECH
   #define AXIS6_KTECH_PRESENT
+#endif
+
+#if AXIS6_DRIVER_MODEL == MKS42D
+  #define AXIS6_MKS42D_PRESENT
 #endif
 
 // focuser settings, FOCUSER4
@@ -1622,6 +1590,9 @@
 #endif
 #ifndef AXIS7_POWER_DOWN_TIME
 #define AXIS7_POWER_DOWN_TIME         30000
+#endif
+#ifndef AXIS7_SLAVED_TO_FOCUSER
+#define AXIS7_SLAVED_TO_FOCUSER       0
 #endif
 #ifndef AXIS7_ENABLE_STATE
 #define AXIS7_ENABLE_STATE            LOW
@@ -1647,9 +1618,6 @@
 #ifndef AXIS7_LIMIT_MAX
 #define AXIS7_LIMIT_MAX               50
 #endif
-#ifndef AXIS7_SYNC_THRESHOLD
-#define AXIS7_SYNC_THRESHOLD          OFF
-#endif
 #ifndef AXIS7_HOME_DEFAULT
 #define AXIS7_HOME_DEFAULT            MIDDLE
 #endif
@@ -1673,15 +1641,6 @@
 #endif
 #if AXIS7_DRIVER_MODEL >= STEP_DIR_DRIVER_FIRST && AXIS7_DRIVER_MODEL <= STEP_DIR_DRIVER_LAST
   #define AXIS7_STEP_DIR_PRESENT
-  #if AXIS7_DRIVER_MODEL >= TMC_DRIVER_FIRST
-    #if AXIS7_DRIVER_MODEL >= TMC_UART_DRIVER_FIRST 
-      #define AXIS7_STEP_DIR_TMC_UART
-    #else
-      #define AXIS7_STEP_DIR_TMC_SPI
-    #endif
-  #else
-    #define AXIS7_STEP_DIR_LEGACY
-  #endif
 
   #ifndef AXIS7_STEP_STATE
   #define AXIS7_STEP_STATE              HIGH
@@ -1728,45 +1687,38 @@
   #define AXIS7_SERVO_PH2_STATE         LOW
   #endif
 
-  #ifndef AXIS7_SERVO_VELOCITY_MAX
-  #define AXIS7_SERVO_VELOCITY_MAX      100
-  #endif
-  #ifndef AXIS7_SERVO_VELOCITY_FACTOR
-  #define AXIS7_SERVO_VELOCITY_FACTOR   frequency*0
-  #endif
   #ifndef AXIS7_SERVO_ACCELERATION
-  #define AXIS7_SERVO_ACCELERATION      20
+  #define AXIS7_SERVO_ACCELERATION      100
   #endif
+  #ifndef AXIS7_SERVO_VELOCITY_PWMTHRS
+  #define AXIS7_SERVO_VELOCITY_PWMTHRS  OFF
+  #endif                            
+  #ifndef AXIS7_MOTOR_STEPS_PER_DEGREE
+  #define AXIS7_MOTOR_STEPS_PER_DEGREE  AXIS7_STEPS_PER_DEGREE
+  #endif   
+  #ifndef AXIS7_SERVO_DC_PWR_MIN
+  #define AXIS7_SERVO_DC_PWR_MIN        0.0F
+  #endif
+  #ifndef AXIS7_SERVO_DC_PWR_MAX
+  #define AXIS7_SERVO_DC_PWR_MAX        100.0F
+  #endif
+
   #ifndef AXIS7_SERVO_FEEDBACK
-  #define AXIS7_SERVO_FEEDBACK          FB_PID
+  #define AXIS7_SERVO_FEEDBACK          PID
+  #endif
+  #ifndef AXIS7_PID_P
+  #define AXIS7_PID_P                   0.0
+  #endif
+  #ifndef AXIS7_PID_I
+  #define AXIS7_PID_I                   0.0
+  #endif
+  #ifndef AXIS7_PID_D
+  #define AXIS7_PID_D                   0.0
   #endif
 
   #ifndef AXIS7_SERVO_FLTR
   #define AXIS7_SERVO_FLTR              OFF
   #endif
-
-  #ifndef AXIS7_PID_P
-  #define AXIS7_PID_P                   2.0
-  #endif
-  #ifndef AXIS7_PID_I
-  #define AXIS7_PID_I                   5.0
-  #endif
-  #ifndef AXIS7_PID_D
-  #define AXIS7_PID_D                   1.0
-  #endif
-  #ifndef AXIS7_PID_P_GOTO
-  #define AXIS7_PID_P_GOTO              AXIS7_PID_P
-  #endif
-  #ifndef AXIS7_PID_I_GOTO
-  #define AXIS7_PID_I_GOTO              AXIS7_PID_I
-  #endif
-  #ifndef AXIS7_PID_D_GOTO
-  #define AXIS7_PID_D_GOTO              AXIS7_PID_D
-  #endif
-  #ifndef AXIS7_PID_SENSITIVITY
-  #define AXIS7_PID_SENSITIVITY         0
-  #endif
-
   #ifndef AXIS7_ENCODER
   #define AXIS7_ENCODER                 AB
   #endif
@@ -1777,8 +1729,13 @@
   #define AXIS7_ENCODER_REVERSE         OFF
   #endif
 #endif
+
 #if AXIS7_DRIVER_MODEL == KTECH
   #define AXIS7_KTECH_PRESENT
+#endif
+
+#if AXIS7_DRIVER_MODEL == MKS42D
+  #define AXIS7_MKS42D_PRESENT
 #endif
 
 // focuser settings, FOCUSER5
@@ -1796,6 +1753,9 @@
 #endif
 #ifndef AXIS8_POWER_DOWN_TIME
 #define AXIS8_POWER_DOWN_TIME         30000
+#endif
+#ifndef AXIS8_SLAVED_TO_FOCUSER
+#define AXIS8_SLAVED_TO_FOCUSER       0
 #endif
 #ifndef AXIS8_ENABLE_STATE
 #define AXIS8_ENABLE_STATE            LOW
@@ -1821,9 +1781,6 @@
 #ifndef AXIS8_LIMIT_MAX
 #define AXIS8_LIMIT_MAX               50
 #endif
-#ifndef AXIS8_SYNC_THRESHOLD
-#define AXIS8_SYNC_THRESHOLD          OFF
-#endif
 #ifndef AXIS8_HOME_DEFAULT
 #define AXIS8_HOME_DEFAULT            MIDDLE
 #endif
@@ -1845,17 +1802,9 @@
 #ifndef AXIS8_SENSE_LIMIT_INIT
 #define AXIS8_SENSE_LIMIT_INIT        INPUT_PULLUP
 #endif
+
 #if AXIS8_DRIVER_MODEL >= STEP_DIR_DRIVER_FIRST && AXIS8_DRIVER_MODEL <= STEP_DIR_DRIVER_LAST
   #define AXIS8_STEP_DIR_PRESENT
-  #if AXIS8_DRIVER_MODEL >= TMC_DRIVER_FIRST
-    #if AXIS8_DRIVER_MODEL >= TMC_UART_DRIVER_FIRST 
-      #define AXIS8_STEP_DIR_TMC_UART
-    #else
-      #define AXIS8_STEP_DIR_TMC_SPI
-    #endif
-  #else
-    #define AXIS8_STEP_DIR_LEGACY
-  #endif
 
   #ifndef AXIS8_STEP_STATE
   #define AXIS8_STEP_STATE              HIGH
@@ -1902,45 +1851,38 @@
   #define AXIS8_SERVO_PH2_STATE         LOW
   #endif
 
-  #ifndef AXIS8_SERVO_VELOCITY_MAX
-  #define AXIS8_SERVO_VELOCITY_MAX      100
-  #endif
-  #ifndef AXIS8_SERVO_VELOCITY_FACTOR
-  #define AXIS8_SERVO_VELOCITY_FACTOR   frequency*0
-  #endif
   #ifndef AXIS8_SERVO_ACCELERATION
-  #define AXIS8_SERVO_ACCELERATION      20
+  #define AXIS8_SERVO_ACCELERATION      100
   #endif
+  #ifndef AXIS8_SERVO_VELOCITY_PWMTHRS
+  #define AXIS8_SERVO_VELOCITY_PWMTHRS  OFF
+  #endif                            
+  #ifndef AXIS8_MOTOR_STEPS_PER_DEGREE
+  #define AXIS8_MOTOR_STEPS_PER_DEGREE  AXIS8_STEPS_PER_DEGREE
+  #endif   
+  #ifndef AXIS8_SERVO_DC_PWR_MIN
+  #define AXIS8_SERVO_DC_PWR_MIN        0.0F
+  #endif
+  #ifndef AXIS8_SERVO_DC_PWR_MAX
+  #define AXIS8_SERVO_DC_PWR_MAX        100.0F
+  #endif
+
   #ifndef AXIS8_SERVO_FEEDBACK
-  #define AXIS8_SERVO_FEEDBACK          FB_PID
+  #define AXIS8_SERVO_FEEDBACK          PID
+  #endif
+  #ifndef AXIS8_PID_P
+  #define AXIS8_PID_P                   0.0
+  #endif
+  #ifndef AXIS8_PID_I
+  #define AXIS8_PID_I                   0.0
+  #endif
+  #ifndef AXIS8_PID_D
+  #define AXIS8_PID_D                   0.0
   #endif
 
   #ifndef AXIS8_SERVO_FLTR
   #define AXIS8_SERVO_FLTR              OFF
   #endif
-
-  #ifndef AXIS8_PID_P
-  #define AXIS8_PID_P                   2.0
-  #endif
-  #ifndef AXIS8_PID_I
-  #define AXIS8_PID_I                   5.0
-  #endif
-  #ifndef AXIS8_PID_D
-  #define AXIS8_PID_D                   1.0
-  #endif
-  #ifndef AXIS8_PID_P_GOTO
-  #define AXIS8_PID_P_GOTO              AXIS8_PID_P
-  #endif
-  #ifndef AXIS8_PID_I_GOTO
-  #define AXIS8_PID_I_GOTO              AXIS8_PID_I
-  #endif
-  #ifndef AXIS8_PID_D_GOTO
-  #define AXIS8_PID_D_GOTO              AXIS8_PID_D
-  #endif
-  #ifndef AXIS8_PID_SENSITIVITY
-  #define AXIS8_PID_SENSITIVITY         0
-  #endif
-
   #ifndef AXIS8_ENCODER
   #define AXIS8_ENCODER                 AB
   #endif
@@ -1951,8 +1893,13 @@
   #define AXIS8_ENCODER_REVERSE         OFF
   #endif
 #endif
+
 #if AXIS8_DRIVER_MODEL == KTECH
   #define AXIS8_KTECH_PRESENT
+#endif
+
+#if AXIS8_DRIVER_MODEL == MKS42D
+  #define AXIS8_MKS42D_PRESENT
 #endif
 
 // focuser settings, FOCUSER6
@@ -1970,6 +1917,9 @@
 #endif
 #ifndef AXIS9_POWER_DOWN_TIME
 #define AXIS9_POWER_DOWN_TIME         30000
+#endif
+#ifndef AXIS9_SLAVED_TO_FOCUSER
+#define AXIS9_SLAVED_TO_FOCUSER       0
 #endif
 #ifndef AXIS9_ENABLE_STATE
 #define AXIS9_ENABLE_STATE            LOW
@@ -1995,9 +1945,6 @@
 #ifndef AXIS9_LIMIT_MAX
 #define AXIS9_LIMIT_MAX               50
 #endif
-#ifndef AXIS9_SYNC_THRESHOLD
-#define AXIS9_SYNC_THRESHOLD          OFF
-#endif
 #ifndef AXIS9_HOME_DEFAULT
 #define AXIS9_HOME_DEFAULT            MIDDLE
 #endif
@@ -2019,17 +1966,9 @@
 #ifndef AXIS9_SENSE_LIMIT_INIT
 #define AXIS9_SENSE_LIMIT_INIT        INPUT_PULLUP
 #endif
+
 #if AXIS9_DRIVER_MODEL >= STEP_DIR_DRIVER_FIRST && AXIS9_DRIVER_MODEL <= STEP_DIR_DRIVER_LAST
   #define AXIS9_STEP_DIR_PRESENT
-  #if AXIS9_DRIVER_MODEL >= TMC_DRIVER_FIRST
-    #if AXIS9_DRIVER_MODEL >= TMC_UART_DRIVER_FIRST 
-      #define AXIS9_STEP_DIR_TMC_UART
-    #else
-      #define AXIS9_STEP_DIR_TMC_SPI
-    #endif
-  #else
-    #define AXIS9_STEP_DIR_LEGACY
-  #endif
 
   #ifndef AXIS9_STEP_STATE
   #define AXIS9_STEP_STATE              HIGH
@@ -2076,45 +2015,38 @@
   #define AXIS9_SERVO_PH2_STATE         LOW
   #endif
 
-  #ifndef AXIS9_SERVO_VELOCITY_MAX
-  #define AXIS9_SERVO_VELOCITY_MAX      100
-  #endif
-  #ifndef AXIS9_SERVO_VELOCITY_FACTOR
-  #define AXIS9_SERVO_VELOCITY_FACTOR   frequency*0
-  #endif
   #ifndef AXIS9_SERVO_ACCELERATION
-  #define AXIS9_SERVO_ACCELERATION      20
+  #define AXIS9_SERVO_ACCELERATION      100
   #endif
+  #ifndef AXIS9_SERVO_VELOCITY_PWMTHRS
+  #define AXIS9_SERVO_VELOCITY_PWMTHRS  OFF
+  #endif                            
+  #ifndef AXIS9_MOTOR_STEPS_PER_DEGREE
+  #define AXIS9_MOTOR_STEPS_PER_DEGREE  AXIS9_STEPS_PER_DEGREE
+  #endif   
+  #ifndef AXIS9_SERVO_DC_PWR_MIN
+  #define AXIS9_SERVO_DC_PWR_MIN        0.0F
+  #endif
+  #ifndef AXIS9_SERVO_DC_PWR_MAX
+  #define AXIS9_SERVO_DC_PWR_MAX        100.0F
+  #endif
+
   #ifndef AXIS9_SERVO_FEEDBACK
-  #define AXIS9_SERVO_FEEDBACK          FB_PID
+  #define AXIS9_SERVO_FEEDBACK          PID
+  #endif
+  #ifndef AXIS9_PID_P
+  #define AXIS9_PID_P                   0.0
+  #endif
+  #ifndef AXIS9_PID_I
+  #define AXIS9_PID_I                   0.0
+  #endif
+  #ifndef AXIS9_PID_D
+  #define AXIS9_PID_D                   0.0
   #endif
 
   #ifndef AXIS9_SERVO_FLTR
   #define AXIS9_SERVO_FLTR              OFF
   #endif
-
-  #ifndef AXIS9_PID_P
-  #define AXIS9_PID_P                   2.0
-  #endif
-  #ifndef AXIS9_PID_I
-  #define AXIS9_PID_I                   5.0
-  #endif
-  #ifndef AXIS9_PID_D
-  #define AXIS9_PID_D                   1.0
-  #endif
-  #ifndef AXIS9_PID_P_GOTO
-  #define AXIS9_PID_P_GOTO              AXIS9_PID_P
-  #endif
-  #ifndef AXIS9_PID_I_GOTO
-  #define AXIS9_PID_I_GOTO              AXIS9_PID_I
-  #endif
-  #ifndef AXIS9_PID_D_GOTO
-  #define AXIS9_PID_D_GOTO              AXIS9_PID_D
-  #endif
-  #ifndef AXIS9_PID_SENSITIVITY
-  #define AXIS9_PID_SENSITIVITY         0
-  #endif
-
   #ifndef AXIS9_ENCODER
   #define AXIS9_ENCODER                 AB
   #endif
@@ -2125,25 +2057,73 @@
   #define AXIS9_ENCODER_REVERSE         OFF
   #endif
 #endif
+
 #if AXIS9_DRIVER_MODEL == KTECH
   #define AXIS9_KTECH_PRESENT
 #endif
 
-#if defined(AXIS1_STEP_DIR_LEGACY) || defined(AXIS2_STEP_DIR_LEGACY) || defined(AXIS3_STEP_DIR_LEGACY) || \
-    defined(AXIS4_STEP_DIR_LEGACY) || defined(AXIS5_STEP_DIR_LEGACY) || defined(AXIS6_STEP_DIR_LEGACY) || \
-    defined(AXIS7_STEP_DIR_LEGACY) || defined(AXIS8_STEP_DIR_LEGACY) || defined(AXIS9_STEP_DIR_LEGACY)
+#if AXIS9_DRIVER_MODEL == MKS42D
+  #define AXIS9_MKS42D_PRESENT
+#endif
+
+// -----------------------------------------------------------------------------------
+// helper for checking driver presence
+#define DRIVER_CHECK(model) \
+    AXIS1_DRIVER_MODEL == model || \
+    AXIS2_DRIVER_MODEL == model || \
+    AXIS3_DRIVER_MODEL == model || \
+    AXIS4_DRIVER_MODEL == model || \
+    AXIS5_DRIVER_MODEL == model || \
+    AXIS6_DRIVER_MODEL == model || \
+    AXIS7_DRIVER_MODEL == model || \
+    AXIS8_DRIVER_MODEL == model || \
+    AXIS9_DRIVER_MODEL == model
+
+// flag presence of step/dir legacy drivers
+#if AXIS1_DRIVER_MODEL >= STEP_DIR_DRIVER_FIRST && AXIS1_DRIVER_MODEL < TMC_DRIVER_FIRST || \
+    AXIS2_DRIVER_MODEL >= STEP_DIR_DRIVER_FIRST && AXIS2_DRIVER_MODEL < TMC_DRIVER_FIRST || \
+    AXIS3_DRIVER_MODEL >= STEP_DIR_DRIVER_FIRST && AXIS3_DRIVER_MODEL < TMC_DRIVER_FIRST || \
+    AXIS4_DRIVER_MODEL >= STEP_DIR_DRIVER_FIRST && AXIS4_DRIVER_MODEL < TMC_DRIVER_FIRST || \
+    AXIS5_DRIVER_MODEL >= STEP_DIR_DRIVER_FIRST && AXIS5_DRIVER_MODEL < TMC_DRIVER_FIRST || \
+    AXIS6_DRIVER_MODEL >= STEP_DIR_DRIVER_FIRST && AXIS6_DRIVER_MODEL < TMC_DRIVER_FIRST || \
+    AXIS7_DRIVER_MODEL >= STEP_DIR_DRIVER_FIRST && AXIS7_DRIVER_MODEL < TMC_DRIVER_FIRST || \
+    AXIS8_DRIVER_MODEL >= STEP_DIR_DRIVER_FIRST && AXIS8_DRIVER_MODEL < TMC_DRIVER_FIRST || \
+    AXIS9_DRIVER_MODEL >= STEP_DIR_DRIVER_FIRST && AXIS9_DRIVER_MODEL < TMC_DRIVER_FIRST
   #define STEP_DIR_LEGACY_PRESENT
 #endif
 
-#if defined(AXIS1_STEP_DIR_TMC_SPI) || defined(AXIS2_STEP_DIR_TMC_SPI) || defined(AXIS3_STEP_DIR_TMC_SPI) || \
-    defined(AXIS4_STEP_DIR_TMC_SPI) || defined(AXIS5_STEP_DIR_TMC_SPI) || defined(AXIS6_STEP_DIR_TMC_SPI) || \
-    defined(AXIS7_STEP_DIR_TMC_SPI) || defined(AXIS8_STEP_DIR_TMC_SPI) || defined(AXIS9_STEP_DIR_TMC_SPI)
+// flag presence of Step/Dir TMC UART and SPI drivers
+#if DRIVER_CHECK(TMC2130)
+  #define TMC2130_PRESENT
+#endif
+#if DRIVER_CHECK(TMC2160)
+  #define TMC2160_PRESENT
+#endif
+#if DRIVER_CHECK(TMC2208)
+  #define TMC2208_PRESENT
+#endif
+#if DRIVER_CHECK(TMC2209)
+  #define TMC2209_PRESENT
+#endif
+#if DRIVER_CHECK(TMC2226)
+  #define TMC2209_PRESENT
+#endif
+#if DRIVER_CHECK(TMC2660)
+  #define TMC2660_PRESENT
+#endif
+#if DRIVER_CHECK(TMC5160)
+  #define TMC5160_PRESENT
+#endif
+#if DRIVER_CHECK(TMC5161)
+  #define TMC5161_PRESENT
+#endif
+
+#if defined(TMC2130_PRESENT) || defined(TMC2160_PRESENT) || defined(TMC2660_PRESENT) || \
+    defined(TMC5160_PRESENT) || defined(TMC5161_PRESENT)
   #define STEP_DIR_TMC_SPI_PRESENT
 #endif
 
-#if defined(AXIS1_STEP_DIR_TMC_UART) || defined(AXIS2_STEP_DIR_TMC_UART) || defined(AXIS3_STEP_DIR_TMC_UART) || \
-    defined(AXIS4_STEP_DIR_TMC_UART) || defined(AXIS5_STEP_DIR_TMC_UART) || defined(AXIS6_STEP_DIR_TMC_UART) || \
-    defined(AXIS7_STEP_DIR_TMC_UART) || defined(AXIS8_STEP_DIR_TMC_UART) || defined(AXIS9_STEP_DIR_TMC_UART)
+#if defined(TMC2208_PRESENT) || defined(TMC2209_PRESENT)
   #define STEP_DIR_TMC_UART_PRESENT
 #endif
 
@@ -2151,115 +2131,51 @@
   #define STEP_DIR_MOTOR_PRESENT
 #endif
 
-// flag presence of servo motors
-#if AXIS1_DRIVER_MODEL == SERVO_PE || AXIS1_DRIVER_MODEL == SERVO_EE || \
-    AXIS2_DRIVER_MODEL == SERVO_PE || AXIS2_DRIVER_MODEL == SERVO_EE || \
-    AXIS3_DRIVER_MODEL == SERVO_PE || AXIS3_DRIVER_MODEL == SERVO_EE || \
-    AXIS4_DRIVER_MODEL == SERVO_PE || AXIS4_DRIVER_MODEL == SERVO_EE || \
-    AXIS5_DRIVER_MODEL == SERVO_PE || AXIS5_DRIVER_MODEL == SERVO_EE || \
-    AXIS6_DRIVER_MODEL == SERVO_PE || AXIS6_DRIVER_MODEL == SERVO_EE || \
-    AXIS7_DRIVER_MODEL == SERVO_PE || AXIS7_DRIVER_MODEL == SERVO_EE || \
-    AXIS8_DRIVER_MODEL == SERVO_PE || AXIS8_DRIVER_MODEL == SERVO_EE || \
-    AXIS9_DRIVER_MODEL == SERVO_PE || AXIS9_DRIVER_MODEL == SERVO_EE
-  #define SERVO_DC_PRESENT
+// flag presence of Servo motors
+#if DRIVER_CHECK(SERVO_PE)
+  #define SERVO_PE_PRESENT
 #endif
-
-#if AXIS1_DRIVER_MODEL == SERVO_TMC2130_DC || AXIS1_DRIVER_MODEL == SERVO_TMC5160_DC || \
-    AXIS2_DRIVER_MODEL == SERVO_TMC2130_DC || AXIS2_DRIVER_MODEL == SERVO_TMC5160_DC || \
-    AXIS3_DRIVER_MODEL == SERVO_TMC2130_DC || AXIS3_DRIVER_MODEL == SERVO_TMC5160_DC || \
-    AXIS4_DRIVER_MODEL == SERVO_TMC2130_DC || AXIS4_DRIVER_MODEL == SERVO_TMC5160_DC || \
-    AXIS5_DRIVER_MODEL == SERVO_TMC2130_DC || AXIS5_DRIVER_MODEL == SERVO_TMC5160_DC || \
-    AXIS6_DRIVER_MODEL == SERVO_TMC2130_DC || AXIS6_DRIVER_MODEL == SERVO_TMC5160_DC || \
-    AXIS7_DRIVER_MODEL == SERVO_TMC2130_DC || AXIS7_DRIVER_MODEL == SERVO_TMC5160_DC || \
-    AXIS8_DRIVER_MODEL == SERVO_TMC2130_DC || AXIS8_DRIVER_MODEL == SERVO_TMC5160_DC || \
-    AXIS9_DRIVER_MODEL == SERVO_TMC2130_DC || AXIS9_DRIVER_MODEL == SERVO_TMC5160_DC
-  #define SERVO_DC_TMC_SPI_PRESENT
+#if DRIVER_CHECK(SERVO_EE)
+  #define SERVO_EE_PRESENT
 #endif
-
-#if AXIS1_DRIVER_MODEL == SERVO_TMC2209 || \
-    AXIS2_DRIVER_MODEL == SERVO_TMC2209 || \
-    AXIS3_DRIVER_MODEL == SERVO_TMC2209 || \
-    AXIS4_DRIVER_MODEL == SERVO_TMC2209 || \
-    AXIS5_DRIVER_MODEL == SERVO_TMC2209 || \
-    AXIS6_DRIVER_MODEL == SERVO_TMC2209 || \
-    AXIS7_DRIVER_MODEL == SERVO_TMC2209 || \
-    AXIS8_DRIVER_MODEL == SERVO_TMC2209 || \
-    AXIS9_DRIVER_MODEL == SERVO_TMC2209
+#if DRIVER_CHECK(SERVO_TMC2130_DC)
+  #define SERVO_TMC2130_DC_PRESENT
+#endif
+#if DRIVER_CHECK(SERVO_TMC5160_DC)
+  #define SERVO_TMC5160_DC_PRESENT
+#endif
+#if DRIVER_CHECK(SERVO_TMC2209)
   #define SERVO_TMC2209_PRESENT
 #endif
-
-#if AXIS1_DRIVER_MODEL == SERVO_TMC5160 || \
-    AXIS2_DRIVER_MODEL == SERVO_TMC5160 || \
-    AXIS3_DRIVER_MODEL == SERVO_TMC5160 || \
-    AXIS4_DRIVER_MODEL == SERVO_TMC5160 || \
-    AXIS5_DRIVER_MODEL == SERVO_TMC5160 || \
-    AXIS6_DRIVER_MODEL == SERVO_TMC5160 || \
-    AXIS7_DRIVER_MODEL == SERVO_TMC5160 || \
-    AXIS8_DRIVER_MODEL == SERVO_TMC5160 || \
-    AXIS9_DRIVER_MODEL == SERVO_TMC5160
+#if DRIVER_CHECK(SERVO_TMC5160)
   #define SERVO_TMC5160_PRESENT
 #endif
-
-#if AXIS1_DRIVER_MODEL == SERVO_KTECH || \
-    AXIS2_DRIVER_MODEL == SERVO_KTECH || \
-    AXIS3_DRIVER_MODEL == SERVO_KTECH || \
-    AXIS4_DRIVER_MODEL == SERVO_KTECH || \
-    AXIS5_DRIVER_MODEL == SERVO_KTECH || \
-    AXIS6_DRIVER_MODEL == SERVO_KTECH || \
-    AXIS7_DRIVER_MODEL == SERVO_KTECH || \
-    AXIS8_DRIVER_MODEL == SERVO_KTECH || \
-    AXIS9_DRIVER_MODEL == SERVO_KTECH
+#if DRIVER_CHECK(SERVO_KTECH)
   #define SERVO_KTECH_PRESENT
 #endif
 
-#if defined(SERVO_DC_PRESENT) || defined(SERVO_DC_TMC_SPI_PRESENT) || \
-    defined(SERVO_TMC2209_PRESENT) || defined(SERVO_TMC5160_PRESENT) || defined(SERVO_KTECH_PRESENT)
+#if defined(SERVO_PE_PRESENT) || defined(SERVO_EE_PRESENT) || defined(SERVO_TMC2130_DC_PRESENT) || \
+    defined(SERVO_TMC5160_DC_PRESENT) || defined(SERVO_TMC2209_PRESENT) || defined(SERVO_TMC5160_PRESENT) || \
+    defined(SERVO_KTECH_PRESENT)
   #define SERVO_MOTOR_PRESENT
 #endif
 
+// flag presence of ODRIVE motors
 #if defined(AXIS1_ODRIVE_PRESENT) || defined(AXIS2_ODRIVE_PRESENT)
   #define ODRIVE_MOTOR_PRESENT
-
-  #ifndef ODRIVE_COMM_MODE
-  #define ODRIVE_COMM_MODE              OD_CAN                    // Use OD_UART or OD_CAN...I2C may be added later
-  #endif
-  #ifndef ODRIVE_SERIAL
-  #define ODRIVE_SERIAL                 Serial3                   // Teensy HW Serial3 (if used,) for example
-  #endif
-  #ifndef ODRIVE_SERIAL_BAUD
-  #define ODRIVE_SERIAL_BAUD            115200                    // 115200 baud default
-  #endif
-  #ifndef ODRIVE_UPDATE_MS
-  #define ODRIVE_UPDATE_MS              100                       // 10 HZ update rate
-  #endif
-  #ifndef ODRIVE_SWAP_AXES
-  #define ODRIVE_SWAP_AXES              ON                        // ODrive axis 0 = OnStep Axis2 = DEC or ALT
-  #endif                                                          // ODrive axis 1 = OnStep Axis1 = RA or AZM
-  #ifndef ODRIVE_SLEW_DIRECT
-  #define ODRIVE_SLEW_DIRECT            OFF                       // ON=using ODrive trapezoidal move profile. OFF=using OnStep move profile
-  #endif
-  #ifndef ODRIVE_ABSOLUTE
-  #define ODRIVE_ABSOLUTE               ON                        // using absolute encoders
-  #endif
-  #ifndef ODRIVE_SYNC_LIMIT
-  #define ODRIVE_SYNC_LIMIT             80                        // in arc seconds..one encoder tick
-  #endif                                                          // encoder resolution=2^14=16380; 16380/360=45.5 ticks/deg 
-                                                                  // 45.5/60=0.7583 ticks/min; 0.7583/60 = .00126 ticks/sec
-                                                                  // or 1/0.7583 = 1.32 arc-min/tick;  1.32*60 sec = 79.2 arc sec per encoder tick
 #endif
 
-#if defined(AXIS1_KTECH_PRESENT) || \
-    defined(AXIS2_KTECH_PRESENT) || \
-    defined(AXIS3_KTECH_PRESENT) || \
-    defined(AXIS4_KTECH_PRESENT) || \
-    defined(AXIS5_KTECH_PRESENT) || \
-    defined(AXIS6_KTECH_PRESENT) || \
-    defined(AXIS7_KTECH_PRESENT) || \
-    defined(AXIS8_KTECH_PRESENT) || \
-    defined(AXIS9_KTECH_PRESENT)
+// flag presence of KTECH motors
+#if DRIVER_CHECK(KTECH)
   #define KTECH_MOTOR_PRESENT
 #endif
 
+// flag presence of MKS SERVO42D/57D motors
+#if DRIVER_CHECK(MKS42D)
+  #define MKS42D_MOTOR_PRESENT
+#endif
+
+// flag to indicate if any motor is present
 #if defined(SERVO_MOTOR_PRESENT) || defined(STEP_DIR_MOTOR_PRESENT) || defined(ODRIVE_MOTOR_PRESENT) || defined(KTECH_MOTOR_PRESENT)
   #define MOTOR_PRESENT
 #endif
@@ -2443,8 +2359,78 @@
 #define FEATURE8_ON_STATE             HIGH
 #endif
 
-// thermistor configuration settings to support two types
+// auxiliary feature power monitor configuration
 
+// fan control
+#ifndef FAN_PIN
+#define FAN_PIN                       OFF                           // PWM capable pin to run a small fan to help cool the controller
+#endif
+#ifndef FAN_THRESHOLD_LOW
+#define FAN_THRESHOLD_LOW             35                            // Deg. C
+#endif
+#ifndef FAN_POWER_LOW
+#define FAN_POWER_LOW                 60                            // %
+#endif
+#ifndef FAN_THRESHOLD_MID
+#define FAN_THRESHOLD_MID             45                            // Deg. C
+#endif
+#ifndef FAN_POWER_MID
+#define FAN_POWER_MID                 80                            // %
+#endif
+#ifndef FAN_THRESHOLD_HIGH
+#define FAN_THRESHOLD_HIGH            50                            // Deg. C
+#endif
+#ifndef FAN_POWER_HIGH
+#define FAN_POWER_HIGH                100                           // %
+#endif
+#ifndef FAN_THRESHOLD_OT
+#define FAN_THRESHOLD_OT              60                            // turn off all channels if MCU temperature exceeds this (Deg. C)
+#endif
+#if defined(FAN_PIN)
+  #define POWER_MONITOR_FAN_PRESENT
+#endif
+
+// voltage sensing
+//#define V_SENSE_PINS {OFF,OFF,OFF,OFF,OFF,OFF,OFF,OFF}            // an array of pin#'s corresponding to auxiliary features 1..8
+#ifndef V_SENSE_FORMULA
+#define V_SENSE_FORMULA               (v*18.405)                    // scales up typical 0..3.3V to actual V (47k/2.7k resistor voltage divider)
+#endif
+#ifndef V_SENSE_LIMIT_LOW
+#define V_SENSE_LIMIT_LOW             10.5                          // 12V nominal, low limit below this all channels are turned OFF
+#endif
+#ifndef V_SENSE_LIMIT_HIGH
+#define V_SENSE_LIMIT_HIGH            13.8                          // 12V nominal, high limit above this all channels are turned OFF
+#endif
+#ifndef V_SENSE_LIMIT_EXCLUDE
+#define V_SENSE_LIMIT_EXCLUDE         OFF                           // allow excluding pin# from the checks (variable voltage output)
+#endif
+#if defined(V_SENSE_PINS) && defined(V_SENSE_FORMULA)
+  #define POWER_MONITOR_VOLTAGE_PRESENT
+#endif
+
+// current sensing
+//#define I_SENSE_PINS {OFF,OFF,OFF,OFF,OFF,OFF,OFF,OFF}            // an array of pin#'s corresponding to auxiliary features 1..8
+#ifndef I_SENSE_FORMULA
+#define I_SENSE_FORMULA               (-((v-1.65)/0.09))            // nominal 3.3V Vcc/2 (at 0A) with scaling (down) at 0.09V/Amp
+#endif
+#ifndef I_SENSE_CHANNEL_MAX
+#define I_SENSE_CHANNEL_MAX {OFF,OFF,OFF,OFF,OFF,OFF,OFF,OFF}       // turn off individual channel (1..8) if current exceeds this (Amps)
+#endif
+#ifndef I_SENSE_COMBINED_MAX
+#define I_SENSE_COMBINED_MAX          12                            // turn off all channels if combined current exceeds this (Amps)
+#endif
+#if defined(I_SENSE_PINS) && defined(I_SENSE_FORMULA)
+  #define POWER_MONITOR_CURRENT_PRESENT
+#endif
+
+#if defined(POWER_MONITOR_VOLTAGE_PRESENT) && defined(POWER_MONITOR_CURRENT_PRESENT)
+  #define POWER_MONITOR_PRESENT
+#endif
+
+// -----------------------------------------------------------------------------------
+// thermistor configuration settings
+
+// type 1
 #ifndef THERMISTOR1_TNOM
 #define THERMISTOR1_TNOM              25                          // nominal temperature (Celsius)
 #endif
@@ -2458,6 +2444,7 @@
 #define THERMISTOR1_RSERIES           4700                        // series resistor value (Ohms)
 #endif
 
+// type 2
 #ifndef THERMISTOR2_TNOM
 #define THERMISTOR2_TNOM              25                          // nominal temperature (Celsius)
 #endif
@@ -2470,3 +2457,4 @@
 #ifndef THERMISTOR2_RSERIES
 #define THERMISTOR2_RSERIES           4700                        // series resistor value (Ohms)
 #endif
+

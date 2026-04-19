@@ -21,7 +21,7 @@
 #include "st4/St4.h"
 #include "status/Status.h"
 
-#if MOUNT_COORDS_MEMORY == ON && NV_ENDURANCE < NVE_VHIGH
+#if MOUNT_COORDS_MEMORY == ON && (NV_DRIVER != NV_MB85RC32 && NV_DRIVER != NV_MB85RC64 && NV_DRIVER != NV_MB85RC256)
   #error "Configuration (Config.h): Setting MOUNT_COORDS_MEMORY requires a NV storage device with very high write endurance (FRAM)"
 #endif
 
@@ -29,39 +29,44 @@ inline void mountWrapper() { mount.poll(); }
 inline void autostartWrapper() { mount.autostartPostponed(); }
 
 void Mount::init() {
-  // confirm the data structure size
-  if (MountSettingsSize < sizeof(MountSettings)) { nv.initError = true; DL("ERR: Mount::init(), MountSettingsSize error"); }
+  absoluteCoordinateOriginsEstablished = true;
 
-  // write the default settings to NV
-  if (!nv.hasValidKey()) {
-    VLF("MSG: Mount, writing defaults to NV");
-    nv.writeBytes(NV_MOUNT_SETTINGS_BASE, &settings, sizeof(MountSettings));
-  }
-
-  // read the settings
-  nv.readBytes(NV_MOUNT_SETTINGS_BASE, &settings, sizeof(MountSettings));
+  nvKey = nv().kv().computeKey("MOUNT_SETTINGS");
+  if (!nv().kv().getOrInit(nvKey, settings)) { DLF("WRN: Nv, init failed for MOUNT_SETTINGS"); }
 
   // get the main axes ready
   delay(100);
-  if (!axis1.init(&motor1)) { initError.driver = true; DLF("ERR: Axis1, no motion controller!"); }
-  axis1.setBacklash(settings.backlash.axis1);
-  axis1.setMotionLimitsCheck(false);
-  if (AXIS1_POWER_DOWN == ON) axis1.setPowerDownTime(AXIS1_POWER_DOWN_TIME);
-  #ifdef AXIS1_ENCODER_ORIGIN
-    if (AXIS1_ENCODER_ORIGIN == 0) axis1.motor->encoderSetOrigin(nv.readUL(NV_AXIS_ENCODER_ZERO_BASE));
-  #endif
+  if (!axis1.init(&motor1)) { initError.driver = true; DLF("ERR: Mount::init(), no motion controller for Axis1!"); } else {
+    axis1.setBacklash(settings.backlash.axis1);
+    axis1.setMotionLimitsCheck(false);
+    if (AXIS1_POWER_DOWN == ON) axis1.setPowerDownTime(AXIS1_POWER_DOWN_TIME);
+    #ifdef AXIS1_ENCODER_ORIGIN
+      uint32_t origin = UINT32_MAX;
+      if (AXIS1_ENCODER_ORIGIN == 0) {
+        nv().kv().getOrInit("AXIS1_ENCODER_ORIGIN", origin);
+        if (origin != UINT32_MAX) axis1.motor->encoderSetOrigin(origin); else absoluteCoordinateOriginsEstablished = false;
+      }
+    #endif
+  }
 
   delay(100);
-  if (!axis2.init(&motor2)) { initError.driver = true; DLF("ERR: Axis2, no motion controller!"); }
-  axis2.setBacklash(settings.backlash.axis2);
-  axis2.setMotionLimitsCheck(false);
-  if (AXIS2_POWER_DOWN == ON) axis2.setPowerDownTime(AXIS2_POWER_DOWN_TIME);
-  #ifdef AXIS2_ENCODER_ORIGIN
-    if (AXIS2_ENCODER_ORIGIN == 0) axis2.motor->encoderSetOrigin(nv.readUL(NV_AXIS_ENCODER_ZERO_BASE + 4));
-  #endif
+  if (!axis2.init(&motor2)) { initError.driver = true; DLF("ERR: Mount::init(), no motion controller for Axis2!"); } else {
+    axis2.setBacklash(settings.backlash.axis2);
+    axis2.setMotionLimitsCheck(false);
+    if (AXIS2_POWER_DOWN == ON) axis2.setPowerDownTime(AXIS2_POWER_DOWN_TIME);
+    #ifdef AXIS2_ENCODER_ORIGIN
+      uint32_t origin = UINT32_MAX;
+      if (AXIS2_ENCODER_ORIGIN == 0) {
+        nv().kv().getOrInit("AXIS2_ENCODER_ORIGIN", origin);
+        if (origin != UINT32_MAX) axis2.motor->encoderSetOrigin(origin); else absoluteCoordinateOriginsEstablished = false;
+      }
+    #endif
+  }
 }
 
 void Mount::begin() {
+  startupAuthorityTrustedValue = false;
+
   axis1.calibrateDriver();
   axis1.enable(MOUNT_ENABLE_IN_STANDBY == ON);
   axis2.calibrateDriver();
@@ -69,7 +74,16 @@ void Mount::begin() {
 
   // initialize the critical subsystems
   site.init();
-  transform.init();
+
+  // invalid mount type, set default
+  if (settings.mountType < MOUNT_SUBTYPE_FIRST || settings.mountType > MOUNT_SUBTYPE_LAST) {
+    settings.mountType = MOUNT_SUBTYPE;
+    nv().kv().put(nvKey, settings);
+    VLF("MSG: Transform, revert mount type to default");
+  }
+
+  if (MOUNT_TYPE == ALTALT) settings.mountType = MOUNT_SUBTYPE;
+  transform.init(settings.mountType);
 
   // setup compensated tracking as configured
   if (TRACK_COMPENSATION_MEMORY == OFF) settings.rc = RC_DEFAULT;
@@ -79,14 +93,18 @@ void Mount::begin() {
   }
 
   // initialize the other subsystems
-  home.reset();
+  // Paired mount-axis absolute position sources can establish the initial
+  // coordinate basis at startup, so allow reset() to bypass sync-threshold
+  // checks only in that case.
+  const bool absoluteAxisAuthority = axis1.motor->hasAbsoluteEncoder() && axis2.motor->hasAbsoluteEncoder();
+  home.reset(true, absoluteAxisAuthority && absoluteCoordinateOriginsEstablished);
   limits.init();
   guide.init();
 
   if (AXIS1_WRAP == ON) {
     axis1.coordinateWrap(Deg360);
-    axis1.settings.limits.min = -Deg360;
-    axis1.settings.limits.max = Deg360;
+    axis1.setLimitMin(-Deg360);
+    axis1.setLimitMax(Deg360);
   }
 
   goTo.init();
@@ -105,15 +123,49 @@ void Mount::begin() {
 
   // restore where we were pointing
   #if MOUNT_COORDS_MEMORY == ON
+    lastPosition.a1 = (float)axis1.getInstrumentCoordinate();
+    lastPosition.a2 = (float)axis2.getInstrumentCoordinate();
+    lastPosition.mountType = (uint8_t)(transform.mountType & 0x0Fu);
+    lastPosition.seq = 0;
+    lastPosition.untrusted = true;
+
+    nvKeyLastA = nv().kv().computeKey("MOUNT_LAST_POS_A");
+    nvKeyLastB = nv().kv().computeKey("MOUNT_LAST_POS_B");
+
     if (!goTo.absoluteEncodersPresent && park.state != PS_PARKED) {
-      int8_t lastMountType = nv.readC(NV_MOUNT_LAST_POSITION);
-      if (transform.mountType == lastMountType) {
-        VLF("MSG: Mount, reading last position");
-        float a1 = nv.readF(NV_MOUNT_LAST_POSITION + 1);
-        float a2 = nv.readF(NV_MOUNT_LAST_POSITION + 5);
-        axis1.setInstrumentCoordinate(a1);
-        axis2.setInstrumentCoordinate(a2);
-        if (!goTo.absoluteEncodersPresent) mount.syncFromOnStepToEncoders = true;
+
+      MountPositionMemory a{}, b{};
+      const bool foundA = (nv().kv().get(nvKeyLastA, a) == KvPartition::Status::Ok);
+      const bool foundB = (nv().kv().get(nvKeyLastB, b) == KvPartition::Status::Ok);
+
+      const bool va = foundA && (a.mountType == (uint8_t)(transform.mountType & 0x0Fu)) && !a.untrusted;
+      const bool vb = foundB && (b.mountType == (uint8_t)(transform.mountType & 0x0Fu)) && !b.untrusted;
+
+      const MountPositionMemory* best = nullptr;
+
+      if (va && vb) {
+        const uint8_t d = (uint8_t)((a.seq - b.seq) & 3u);
+        best = (d == 1u) ? &a : (d == 3u) ? &b : &a;
+      } else if (va) {
+        best = &a;
+      } else if (vb) {
+        best = &b;
+      }
+
+      if (best) {
+        lastPosition = *best;
+        if (limits.validateInstrumentCoordinate(1, lastPosition.a1, true) == CE_NONE &&
+            limits.validateInstrumentCoordinate(2, lastPosition.a2, true) == CE_NONE) {
+          CommandError e = limits.setInstrumentCoordinate(1, lastPosition.a1, true);
+          if (e == CE_NONE) e = limits.setInstrumentCoordinate(2, lastPosition.a2, true);
+          if (e == CE_NONE) {
+            captureNominalIndexPositions();
+            mount.syncFromOnStepToEncoders = true;
+            setStartupAuthorityTrusted(true);
+          } else { DLF("WRN: Mount, coordinate memory restore failed"); }
+        } else {
+          DLF("WRN: Mount, coordinate memory restore failed");
+        }
       }
     }
   #endif
@@ -122,12 +174,61 @@ void Mount::begin() {
     transform.align.modelRead();
   #endif
 
+  #if MOUNT_STARTUP_MODE == SA_PERMISSIVE
+    setStartupAuthorityTrusted(true);
+  #elif MOUNT_STARTUP_MODE == SA_AUTO
+    #if MOUNT_COORDS_MEMORY == OFF
+      if (!axis1.motor->hasAbsoluteEncoder() && !axis2.motor->hasAbsoluteEncoder()) {
+        setStartupAuthorityTrusted(true);
+      }
+    #endif
+  #endif
+
   VF("MSG: Mount, start tracking monitor task (rate 1000ms priority 6)... ");
   if (tasks.add(1000, 0, true, 6, mountWrapper, "MtTrack")) { VLF("success"); } else { VLF("FAILED!"); }
 
   update();
   autostart();
 }
+
+void Mount::setStartupAuthorityTrusted(bool state) {
+  #if NV_INIT_ERROR_REVOKES_AUTHORITY == ON
+    if (state && initError.nv) return;
+  #endif
+
+  startupAuthorityTrustedValue = state;
+
+  // If we have a trusted coordinate basis and date/time is ready, limits can
+  // be enforced immediately without waiting for a later goto/reset/unpark path.
+  if (startupAuthorityTrustedValue && site.isDateTimeReady()) limits.enabled(true);
+}
+
+void Mount::captureNominalIndexPositions() {
+  nominalIndexAxis1Steps = axis1.getIndexPositionSteps();
+  nominalIndexAxis2Steps = axis2.getIndexPositionSteps();
+}
+
+long Mount::getNominalIndexPositionSteps(uint8_t axisNumber) const {
+  switch (axisNumber) {
+    case 1: return nominalIndexAxis1Steps;
+    case 2: return nominalIndexAxis2Steps;
+    default: return 0;
+  }
+}
+
+#if MOUNT_COORDS_MEMORY == ON
+void Mount::saveCoordinateMemory(bool trusted) {
+  if (goTo.absoluteEncodersPresent) return;
+  if (nv().device().endurance() != NvDevice::Endurance::High) return;
+
+  lastPosition.a1 = (float)axis1.getInstrumentCoordinate();
+  lastPosition.a2 = (float)axis2.getInstrumentCoordinate();
+  lastPosition.mountType = (uint8_t)(transform.mountType & 0x0Fu);
+  lastPosition.untrusted = !trusted;
+  if (lastPosition.seq == 3) lastPosition.seq = 0; else lastPosition.seq++;
+  nv().kv().put((lastPosition.seq & 1)? nvKeyLastA : nvKeyLastB, lastPosition);
+}
+#endif
 
 // get current equatorial position (Native coordinate system)
 Coordinate Mount::getPosition(CoordReturn coordReturn) {
@@ -177,7 +278,7 @@ void Mount::autostartPostponed() {
       VLF("MSG: Mount, autostart park restore");
       CommandError e = park.restore(TRACK_AUTOSTART == ON);
       if (e != CE_NONE) {
-        VF("WRN: Mount, autostart park restore failed with code "); VL(e);
+        DF("WRN: Mount, autostart park restore failed with code "); DL(e);
         autoStartDone = true;
         return;
       }
@@ -191,7 +292,7 @@ void Mount::autostartPostponed() {
     VLF("MSG: Mount, autostart home");
     CommandError e = home.request();
     if (e != CE_NONE) {
-      VF("WRN: Mount, autostart home request failed with code "); VL(e);
+      DF("WRN: Mount, autostart home request failed with code "); DL(e);
       autoStartDone = true;
       return;
     }
@@ -200,6 +301,11 @@ void Mount::autostartPostponed() {
 
   // wait for any homing operation to complete
   if (home.state == HS_HOMING) return;
+  if (home.failed) {
+    DLF("WRN: Mount, autostart home failed");
+    autoStartDone = true;
+    return;
+  }
 
   // auto tracking
   if (!autoTrackDone && TRACK_AUTOSTART == ON) {
@@ -262,7 +368,12 @@ void Mount::update() {
     float f1 = 0, f2 = 0;
     if (!guide.activeAxis1() || guide.state == GU_PULSE_GUIDE) {
       f1 = trackingRateAxis1;
-      if (transform.mountType != ALTAZM && transform.mountType != ALTALT)  f1 += guide.rateAxis1 + pec.rate;
+      if (transform.mountType != ALTAZM && transform.mountType != ALTALT) {
+        f1 += guide.rateAxis1;
+        #if AXIS1_PEC == ON
+          f1 += pec.rate;
+        #endif
+      }
       axis1.setSynchronizedFrequency(siderealToRadF(f1)*SIDEREAL_RATIO_F*site.getSiderealRatio());
     }
 
@@ -290,9 +401,19 @@ void Mount::update() {
 }
 
 void Mount::poll() {
+  #if NV_INIT_ERROR_REVOKES_AUTHORITY == ON
+    if (initError.nv && startupAuthorityTrustedValue) {
+      startupAuthorityTrustedValue = false;
+      DLF("WRN: Mount, startup authority trust cleared due to NV fault");
+    }
+  #endif
 
   // stop any movement then disable on motor hardware fault
   if (mount.motorFault()) {
+    if (startupAuthorityTrustedValue) {
+      startupAuthorityTrustedValue = false;
+      DLF("WRN: Mount, startup authority trust cleared due to motor/encoder fault");
+    }
     if (goTo.state > GS_NONE) goTo.abort(); else
     if (guide.state > GU_NONE) guide.abort(); else
     if (axis1.isEnabled() || axis2.isEnabled()) enable(false);
@@ -309,13 +430,7 @@ void Mount::poll() {
 
   // keep track of where we are pointing
   #if MOUNT_COORDS_MEMORY == ON
-    if (!goTo.absoluteEncodersPresent) {
-      nv.ignoreCache(true);
-      nv.write(NV_MOUNT_LAST_POSITION, transform.mountType);
-      nv.write(NV_MOUNT_LAST_POSITION + 1, (float)axis1.getInstrumentCoordinate());
-      nv.write(NV_MOUNT_LAST_POSITION + 5, (float)axis2.getInstrumentCoordinate());
-      nv.ignoreCache(false);
-    }
+    saveCoordinateMemory(startupAuthorityTrustedValue && home.state != HS_HOMING);
   #endif
 
   if (trackingState == TS_NONE) {
@@ -345,11 +460,12 @@ void Mount::poll() {
     if (transform.mountType == ALTALT) transform.aaToEqu(&current);
   #endif
 
+  Y;
   Coordinate ahead = current;
   Coordinate behind = current;
-  Y;
-  ahead.h += DiffRange;
-  behind.h -= DiffRange;
+  double trackingRange = DiffRange*trackingRate;
+  ahead.h += trackingRange;
+  behind.h -= trackingRange;
 
   // create horizon coordinates that would exist ahead and behind the current position
   if (transform.mountType == ALTAZM) { transform.equToHor(&ahead); transform.equToHor(&behind); Y; } else

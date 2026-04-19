@@ -29,7 +29,7 @@ class Home {
     // init the home position (according to settings and mount type)
     void init();
 
-    bool command(char *reply, char *command, char *parameter, bool *supressFrame, bool *numericReply, CommandError *commandError);
+    bool command(char *reply, char *command, char *parameter, bool *suppressFrame, bool *numericReply, CommandError *commandError);
 
     // move mount to the home position
     CommandError request();
@@ -47,7 +47,7 @@ class Home {
     void requestDone();
 
     // reset mount at home
-    CommandError reset(bool fullReset = true);
+    CommandError reset(bool fullReset = true, bool authoritative = false);
 
     // get the home position (Mount coordinate system)
     Coordinate getPosition(CoordReturn coordReturn = CR_MOUNT_EQU);
@@ -65,6 +65,7 @@ class Home {
     Settings settings = {MOUNT_AUTO_HOME_DEFAULT == ON, {AXIS1_SENSE_HOME_OFFSET, false}, {AXIS2_SENSE_HOME_OFFSET, false}};
 
     bool isRequestWithReset = false;
+    bool failed = false;
 
     HomeState state;
 
@@ -72,6 +73,7 @@ class Home {
     bool wasTracking = false;
     Coordinate position;
 
+    uint32_t nvKey;
 };
 
 extern Home home;

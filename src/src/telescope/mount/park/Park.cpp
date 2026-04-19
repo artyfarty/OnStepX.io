@@ -6,6 +6,7 @@
 #if defined(MOUNT_PRESENT)
 
 #include "../../../lib/tasks/OnTask.h"
+#include "../../../lib/nv/Nv.h"
 
 #include "../../Telescope.h"
 #include "../Mount.h"
@@ -18,21 +19,10 @@
 void parkSignalWrapper() { park.signal(); }
 
 void Park::init() {
-  // confirm the data structure size
-  if (ParkSettingsSize < sizeof(ParkSettings)) { nv.initError = true; DL("ERR: Park::Init(), ParkSettingsSize error"); }
-
-  // write the default settings to NV
-  if (!nv.hasValidKey() || nv.isNull(NV_MOUNT_PARK_BASE, sizeof(ParkSettings))) {
-    VLF("MSG: Mount, park writing defaults to NV");
-    nv.writeBytes(NV_MOUNT_PARK_BASE, &settings, sizeof(ParkSettings));
-    // set the initial park position at home
-    state = settings.state;
-    set();
-  }
-
-  // read the settings
-  nv.readBytes(NV_MOUNT_PARK_BASE, &settings, sizeof(ParkSettings));
+  nvKey = nv().kv().computeKey("PARK_SETTINGS");
+  if (!nv().kv().getOrInit(nvKey, settings)) { DLF("WRN: Nv, init failed for PARK_SETTINGS"); }
   state = settings.state;
+  if (!settings.saved) set(true);
 
   // configure any associated sense/signal pins
   #if (PARK_SENSE) != OFF && (PARK_SENSE_PIN) != OFF
@@ -50,12 +40,16 @@ void Park::init() {
 }
 
 // sets the park position
-CommandError Park::set() {
+CommandError Park::set(bool ignoreTrust) {
   if (state == PS_PARK_FAILED) return CE_PARK_FAILED;
   if (state == PS_PARKED)      return CE_PARKED;
   if (goTo.state != GS_NONE)   return CE_SLEW_IN_MOTION;
   if (guide.state != GU_NONE)  return CE_SLEW_IN_MOTION;
   if (mount.motorFault())      return CE_SLEW_ERR_HARDWARE_FAULT;
+  if (!ignoreTrust && !mount.startupAuthorityTrusted()) {
+    DLF("WRN: Mount, set park rejected because startup authority is not trusted");
+    return CE_SLEW_ERR_UNSPECIFIED;
+  }
 
   VLF("MSG: Mount, setting park position");
 
@@ -76,7 +70,7 @@ CommandError Park::set() {
     } else settings.position.pierSide = PIER_SIDE_EAST;
   }
   settings.saved = true;
-  nv.updateBytes(NV_MOUNT_PARK_BASE, &settings, sizeof(ParkSettings));
+  nv().kv().put(nvKey, settings);
 
   #if ALIGN_MAX_NUM_STARS > 1
     transform.align.modelWrite();
@@ -94,6 +88,10 @@ CommandError Park::request() {
     if (state == PS_PARKED)      return CE_NONE;
     if (state == PS_PARKING)     return CE_PARK_FAILED;
     if (state == PS_PARK_FAILED) return CE_PARK_FAILED;
+    if (!mount.startupAuthorityTrusted()) {
+      DLF("WRN: Mount, park rejected because startup authority is not trusted");
+      return CE_SLEW_ERR_UNSPECIFIED;
+    }
     if (!mount.isEnabled())      return CE_SLEW_ERR_IN_STANDBY;
     if (goTo.state != GS_NONE)   return CE_SLEW_IN_MOTION;
     if (guide.state != GU_NONE)  return CE_SLEW_IN_MOTION;
@@ -121,7 +119,7 @@ CommandError Park::request() {
     // update state to parking
     state = PS_PARKING;
     settings.state = state;
-    nv.updateBytes(NV_MOUNT_PARK_BASE, &settings, sizeof(ParkSettings));
+    nv().kv().put(nvKey, settings);
 
     // get the park coordinate ready
     axis1.setBacklash(0.0L);
@@ -140,10 +138,12 @@ CommandError Park::request() {
 
     if (e != CE_NONE) {
       mount.tracking(wasTracking);
+      axis1.setBacklash(mount.settings.backlash.axis1);
+      axis2.setBacklash(mount.settings.backlash.axis2);
 
       state = priorParkState;
       settings.state = state;
-      nv.updateBytes(NV_MOUNT_PARK_BASE, &settings, sizeof(ParkSettings));
+      nv().kv().put(nvKey, settings);
 
       VF(": Mount::parkGoto(), Failed to start goto (CE "); V(e); VL(")");
       return e;
@@ -155,7 +155,7 @@ CommandError Park::request() {
 void Park::requestAborted() {
   state = PS_UNPARKED;
   settings.state = state;
-  nv.updateBytes(NV_MOUNT_PARK_BASE, &settings, sizeof(ParkSettings));
+  nv().kv().put(nvKey, settings);
   
   // restore backlash settings
   axis1.setBacklash(mount.settings.backlash.axis1);
@@ -172,7 +172,11 @@ void Park::requestDone() {
       VLF("MSG: Mount, park sense state indicates success.");
     } else {
       DLF("WRN: Mount, park sense state failed!");
+      axis1.setBacklash(mount.settings.backlash.axis1);
+      axis2.setBacklash(mount.settings.backlash.axis2);
       state = PS_PARK_FAILED;
+      settings.state = state;
+      nv().kv().put(nvKey, settings);
     }
   #endif
 
@@ -189,7 +193,7 @@ void Park::requestDone() {
     // save the axis state
     state = PS_PARKED;
     settings.state = state;
-    nv.updateBytes(NV_MOUNT_PARK_BASE, &settings, sizeof(ParkSettings));
+    nv().kv().put(nvKey, settings);
 
     #if ALIGN_MAX_NUM_STARS > 1  
       transform.align.modelWrite();
@@ -204,11 +208,19 @@ void Park::requestDone() {
 // returns a parked telescope to operation
 CommandError Park::restore(bool withTrackingOn) {
   if (!settings.saved) return CE_NO_PARK_POSITION_SET;
+  if (!mount.startupAuthorityTrusted()) {
+    DLF("WRN: Mount, unpark rejected because startup authority is not trusted");
+    return CE_SLEW_ERR_UNSPECIFIED;
+  }
   if (state != PS_PARKED) {
-    #if PARK_STRICT == ON
-      VLF("MSG: Mount, unpark ignored not parked");
+    #if MOUNT_STARTUP_MODE == SA_STRICT || MOUNT_COORDS_MEMORY == ON
+      VLF("MSG: Mount, unpark from home disabled by startup authority policy");
       return CE_NOT_PARKED;
     #else
+      if (goTo.absoluteEncodersPresent) {
+        VLF("MSG: Mount, unpark from home disabled when absolute position sources are present");
+        return CE_NOT_PARKED;
+      }
       if (!mount.isHome()) {
         VLF("MSG: Mount, unpark when not parked allowed at home only");
         return CE_NOT_PARKED;
@@ -234,7 +246,11 @@ CommandError Park::restore(bool withTrackingOn) {
   if (!goTo.absoluteEncodersPresent) {
 
     // reset the mount, zero backlash
-    home.reset();
+    CommandError e = home.reset();
+    if (e != CE_NONE) {
+      DF("WRN: Mount, unpark reset failed (code "); D(e); DLF(")");
+      return e;
+    }
     axis1.setBacklashSteps(0);
     axis2.setBacklashSteps(0);
 
@@ -261,6 +277,7 @@ CommandError Park::restore(bool withTrackingOn) {
     transform.mountToInstrument(&parkTarget, &a1, &a2);
     axis1.setInstrumentCoordinatePark(a1);
     axis2.setInstrumentCoordinatePark(a2);
+    mount.captureNominalIndexPositions();
 
     VF("MSG: Mount, unpark axis1 motor position "); VL(axis1.getMotorPositionSteps());
     VF("MSG: Mount, unpark axis2 motor position "); VL(axis2.getMotorPositionSteps());
@@ -276,7 +293,7 @@ CommandError Park::restore(bool withTrackingOn) {
   if (withTrackingOn) {
     state = PS_UNPARKED;
     settings.state = state;
-    nv.updateBytes(NV_MOUNT_PARK_BASE, &settings, sizeof(ParkSettings));
+    nv().kv().put(nvKey, settings);
     mount.tracking(true);
     VLF("MSG: Mount, unparking done");
   } else {
@@ -284,6 +301,12 @@ CommandError Park::restore(bool withTrackingOn) {
   }
 
   return CE_NONE;
+}
+
+void Park::reset() {
+  state = PS_UNPARKED;
+  settings.state = state;
+  nv().kv().put(nvKey, settings);
 }
 
 // check input pin to initiate a park operation, if allowed

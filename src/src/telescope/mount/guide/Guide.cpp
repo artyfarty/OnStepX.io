@@ -22,21 +22,13 @@
 inline void guideWrapper() { guide.poll(); }
 
 void Guide::init() {
-  // confirm the data structure size
-  if (GuideSettingsSize < sizeof(GuideSettings)) { nv.initError = true; DL("ERR: Guide::init(), GuideSettingsSize error"); }
 
-  // write the default settings to NV
-  if (!nv.hasValidKey()) {
-    VLF("MSG: Mount, guide writing defaults to NV");
-    nv.writeBytes(NV_MOUNT_GUIDE_BASE, &settings, sizeof(GuideSettings));
-  }
+  nvKey = nv().kv().computeKey("GUIDE_SETTINGS");
+  if (!nv().kv().getOrInit(nvKey, settings.pulseRateSelect)) { DLF("WRN: Nv, init failed for GUIDE_SETTINGS"); }
 
-  // read the settings
-  nv.readBytes(NV_MOUNT_GUIDE_BASE, &settings, sizeof(GuideSettings));
-
-  // reset default guide rate to 20X, value stored in NV isn't used
   settings.axis1RateSelect = GR_20X;
   settings.axis2RateSelect = GR_20X;
+  settings.pulseRateSelect = constrain(settings.pulseRateSelect, GR_QUARTER, GR_1X);
 
   // start guide monitor task
   VF("MSG: Mount, start guide monitor task (rate "); V(FRACTIONAL_SEC_US/2); VF("us priority 3)... ");
@@ -64,7 +56,8 @@ CommandError Guide::startAxis1(GuideAction guideAction, GuideRateSelect rateSele
     axis1.setPowerDownOverrideTime(300000UL);
     axis2.setPowerDownOverrideTime(300000UL);
   }
-  if (rate <= 2 && rateSelect != GR_CUSTOM) {
+
+  if (limits.isEnabled() && rate <= 2 && rateSelect != GR_CUSTOM) {
     backlashEnableControl(false);
     state = GU_PULSE_GUIDE;
     if (guideAction == GA_REVERSE) { VF("MSG: Guide, Axis1 rev @"); rateAxis1 = -rate; } else { VF("MSG: Guide, Axis1 fwd @"); rateAxis1 = rate; }
@@ -123,7 +116,8 @@ CommandError Guide::startAxis2(GuideAction guideAction, GuideRateSelect rateSele
     axis1.setPowerDownOverrideTime(300000UL);
     axis2.setPowerDownOverrideTime(300000UL);
   }
-  if (rate <= 2 && rateSelect != GR_CUSTOM) {
+
+  if (limits.isEnabled() && rate <= 2 && rateSelect != GR_CUSTOM) {
     state = GU_PULSE_GUIDE;
     backlashEnableControl(false);
     if (pierSide == PIER_SIDE_WEST) { if (guideAction == GA_FORWARD) guideAction = GA_REVERSE; else guideAction = GA_FORWARD; };
@@ -215,6 +209,9 @@ CommandError Guide::startHome() {
     guideActionAxis2 = GA_HOME;
     axis2.setFrequencySlew(goTo.rate*((float)(AXIS2_SLEW_RATE_PERCENT)/100.0F));
     axis2.autoSlewHome();
+  #else
+    DLF("WRN: Mount, sensed home rejected because goto is disabled");
+    return CE_SLEW_ERR_UNSPECIFIED;
   #endif
   return CE_NONE;
 }
@@ -286,14 +283,14 @@ bool Guide::validAxis1(GuideAction guideAction) {
     if (transform.mountType == GEM && location.pierSide == PIER_SIDE_EAST) {
       if (location.h < -limits.settings.pastMeridianE) return false;
     }
-    if (location.a1 < axis1.settings.limits.min) return false;
+    if (location.a1 < axis1.getLimitMin()) return false;
   }
 
   if (guideAction == GA_FORWARD || guideAction == GA_SPIRAL) {
     if (transform.mountType == GEM && location.pierSide == PIER_SIDE_WEST) {
       if (location.h > limits.settings.pastMeridianW) return false;
     }
-    if (location.a1 > axis1.settings.limits.max) return false;
+    if (location.a1 > axis1.getLimitMax()) return false;
   }
   return true;
 }
@@ -311,17 +308,17 @@ bool Guide::validAxis2(GuideAction guideAction) {
 
   if (guideAction == GA_REVERSE || guideAction == GA_SPIRAL) {
     if (pierSide == PIER_SIDE_WEST) {
-      if (fgt(location.a2, axis2.settings.limits.max)) return false;
+      if (fgt(location.a2, axis2.getLimitMax())) return false;
     } else {
-      if (flt(location.a2, axis2.settings.limits.min)) return false;
+      if (flt(location.a2, axis2.getLimitMin())) return false;
     }
   }
 
   if (guideAction == GA_FORWARD || guideAction == GA_SPIRAL) {
     if (pierSide == PIER_SIDE_WEST) {
-      if (flt(location.a2, axis2.settings.limits.min)) return false;
+      if (flt(location.a2, axis2.getLimitMin())) return false;
     } else {
-      if (fgt(location.a2, axis2.settings.limits.max)) return false;
+      if (fgt(location.a2, axis2.getLimitMax())) return false;
     }
   }
   if (guideAction == GA_SPIRAL) {
@@ -332,7 +329,11 @@ bool Guide::validAxis2(GuideAction guideAction) {
 
 // general validation of guide request
 CommandError Guide::validate(int axis, GuideAction guideAction) {
-  if (!mount.isEnabled()) return CE_SLEW_ERR_IN_STANDBY;
+  if (!mount.isEnabled()) {
+    mount.enable(true);
+    if (!mount.isEnabled()) return CE_SLEW_ERR_IN_STANDBY;
+  }
+
   if ((guideAction == GA_SPIRAL || guideAction == GA_HOME) && mount.isSlewing()) return CE_SLEW_IN_MOTION;
 
   #if GOTO_FEATURE == ON
